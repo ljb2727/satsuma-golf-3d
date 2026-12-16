@@ -1,0 +1,19 @@
+# Dependencies & build output
+node_modules/
+dist/
+
+# Tooling & temporary artifacts
+.playwright-mcp/
+*.log
+.DS_Store
+Thumbs.db
+
+# Intermediate / debug imagery & captures (reproducible via scripts/)
+data/hires/
+data/aerial_grid_preview.jpg
+data/course_zoom_grid.jpg
+data/golfapedia_*.jpg
+data/our_*.jpg
+data/sim_aligned.jpg
+data/real_aligned.jpg
+캡처.PNG

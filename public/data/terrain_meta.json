@@ -1,0 +1,21 @@
+{
+  "name": "사츠마 골프 & 온천 리조트 (Satsuma Golf & Onsen Resort)",
+  "subtitle": "薩摩ゴルフ＆温泉リゾート · 鹿児島県さつま町",
+  "centerLat": 31.975463496040422,
+  "centerLon": 130.5340576171875,
+  "clubhouseLat": 31.974131,
+  "clubhouseLon": 130.538624,
+  "minLat": 31.968473925845093,
+  "maxLat": 31.982453066235752,
+  "minLon": 130.5230712890625,
+  "maxLon": 130.5450439453125,
+  "widthMeters": 2074.88,
+  "depthMeters": 1556.16,
+  "gridWidth": 449,
+  "gridHeight": 337,
+  "minElev": 220.86,
+  "maxElev": 382.04,
+  "treeCount": 1097,
+  "pondCount": 7,
+  "bunkerCount": 73
+}
