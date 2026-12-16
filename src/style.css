@@ -593,7 +593,7 @@ body.sky-facing #scene-canvas { pointer-events:none; }
 }
 #light-facing { margin-top:7px; padding:5px; background:#ffbe5121; border-radius:6px; text-align:center; color:#ffe0a1; font-weight:700; }
 @media (max-width:768px) {
-  .top-right-controls:has(#btn-daylight.active) { max-height:calc(100dvh - 110px); overflow-y:auto; pointer-events:auto; }
+  .top-right-controls:has(#btn-daylight.active) { max-height:calc(100dvh - 110px); overflow-y:auto; }
   .top-right-controls > * { flex-shrink:0; }
 }
 .settings-panel {
@@ -767,6 +767,16 @@ body.sky-facing #scene-canvas { pointer-events:none; }
     gap: 4px;
   }
   .top-right-controls > * { pointer-events: auto; max-width: 100%; }
+  /* Non-interactive HUD space belongs to the map. */
+  .top-right-controls > :is(#daylight,.settings-panel,.measure-hud),
+  .wind-panel { pointer-events:none; }
+  :is(#daylight,.settings-panel,.measure-hud,.wind-panel) :is(button,input,label,a) {
+    pointer-events:auto;
+  }
+  body.map-touch :is(.top-right-controls,.wind-panel,#labels-layer,.bottom-bar,.floating-open-btn),
+  body.map-touch :is(.top-right-controls,.wind-panel,#labels-layer,.bottom-bar) * {
+    pointer-events:none;
+  }
   .layer-switcher, .tool-bar { width: 100%; overflow-x: auto; }
   .layer-btn, .tool-btn { flex: 1; min-height: 38px; padding: 4px; font-size: clamp(11px, 3vw, 13px); }
   .floating-open-btn { top: calc(108px + env(safe-area-inset-top)); left: 6px; min-height: 42px; }

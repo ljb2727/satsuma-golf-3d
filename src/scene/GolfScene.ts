@@ -1325,7 +1325,21 @@ export class GolfScene {
       this.cameraAnim = null;
     });
     let gesture = false;
+    const touches = new Map<number, THREE.Vector2>();
+    const up = new THREE.Vector3(0, 1, 0);
+    const endTouch = (e: PointerEvent) => {
+      if (!touches.delete(e.pointerId)) return;
+      if (!touches.size) document.body.classList.remove('map-touch');
+    };
+    this.canvas.addEventListener('pointerup', endTouch);
+    this.canvas.addEventListener('pointercancel', endTouch);
+    this.canvas.addEventListener('lostpointercapture', endTouch);
     this.canvas.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') {
+        this.canvas.setPointerCapture(e.pointerId);
+        touches.set(e.pointerId, new THREE.Vector2(e.clientX, e.clientY));
+        document.body.classList.add('map-touch');
+      }
       gesture = !e.isPrimary;
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
 
@@ -1333,10 +1347,31 @@ export class GolfScene {
 
     this.canvas.addEventListener('pointermove', (e) => {
       if (e.buttons && Math.hypot(e.clientX-this.pointerDownPos.x,e.clientY-this.pointerDownPos.y)>5) gesture=true;
+      const point = touches.get(e.pointerId);
+      if (!point) return;
+      // OrbitControls handles pinch and midpoint drag. Add the twist around that midpoint.
+      if (touches.size === 2 && this.controls.enableRotate) {
+        for (const other of touches.values()) {
+          if (point === other) continue;
+          const ax = point.x - other.x, ay = point.y - other.y;
+          const bx = e.clientX - other.x, by = e.clientY - other.y;
+          if (Math.min(Math.hypot(ax,ay), Math.hypot(bx,by)) < 24) continue;
+          const twist = Math.atan2(ax*by - ay*bx, ax*bx + ay*by);
+          const target = this.controls.target;
+          this.camera.position.sub(target).applyAxisAngle(up, twist).add(target);
+        }
+      }
+      point.set(e.clientX,e.clientY);
     });
 
     this.canvas.addEventListener('pointerup', (e) => {
       if (gesture || !e.isPrimary || e.button !== 0 || !this.measureMode || !this.terrainMesh) return;
+      // A panel can pass a pinch through without placing a measurement under it.
+      for (const panel of document.querySelectorAll('.top-right-controls > .glass-panel, .wind-panel')) {
+        const rect = panel.getBoundingClientRect();
+        if (rect.width && e.clientX >= rect.left && e.clientX <= rect.right &&
+            e.clientY >= rect.top && e.clientY <= rect.bottom) return;
+      }
       if (Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y) > 5) return;
 
       this.pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
@@ -1672,6 +1707,7 @@ export class GolfScene {
   };
 
   public dispose() {
+    document.body.classList.remove('map-touch');
     this.daylight.dispose();
     for (const tree of this.shadowTrees.children as THREE.InstancedMesh[]) {
       tree.geometry.dispose();
