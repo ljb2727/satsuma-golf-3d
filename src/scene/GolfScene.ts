@@ -191,6 +191,7 @@ export class GolfScene {
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.mouseButtons.LEFT = THREE.MOUSE.PAN;
+    this.controls.mouseButtons.MIDDLE = THREE.MOUSE.ROTATE;
     this.controls.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
     this.controls.touches.ONE = THREE.TOUCH.PAN;
     this.controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
@@ -1341,6 +1342,8 @@ export class GolfScene {
     this.canvas.addEventListener('pointercancel', endTouch);
     this.canvas.addEventListener('lostpointercapture', endTouch);
     this.canvas.addEventListener('pointerdown', (e) => {
+      // Prevent browser autoscroll while rotating with the wheel button.
+      if (e.pointerType === 'mouse' && e.button === 1) e.preventDefault();
       if (e.pointerType === 'touch') {
         this.canvas.setPointerCapture(e.pointerId);
         touches.set(e.pointerId, new THREE.Vector2(e.clientX, e.clientY));
