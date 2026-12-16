@@ -216,6 +216,10 @@ export class GolfScene {
 
   private daylight = new Daylight();
 
+  public setDaylight(enabled: boolean) {
+    this.daylight.setEnabled(enabled);
+  }
+
   private setupSkyAndLights() {
     const skyGeo = new THREE.SphereGeometry(7500, 20, 12);
     const skyMat = new THREE.ShaderMaterial({

@@ -84,7 +84,6 @@ export class Daylight {
       if (this.view !== 'course' && e.target instanceof Element &&
           e.target.closest('button') && !e.target.closest('#daylight')) this.selectView('course');
     }, true);
-    const toggle = element('btn-daylight');
     const slider = element('sky-slider') as HTMLInputElement;
     const update = () => {
       if (!this.enabled) return;
@@ -122,11 +121,9 @@ export class Daylight {
       this.ambient.color.set(0x829ddb).lerp(new THREE.Color(0xeef7ff),day);
       this.relief.copy(this.key.intensity > 0 ? light.dir : new THREE.Vector3(0,1,0));
     };
-    toggle.onclick = () => {
-      this.enabled = !this.enabled;
-      toggle.classList.toggle('active', this.enabled);
-      toggle.setAttribute('aria-pressed', String(this.enabled));
-      element('daylight').classList.toggle('hidden', !this.enabled);
+    this.setEnabled = (enabled) => {
+      if (enabled === this.enabled) return;
+      this.enabled = enabled;
       this.live = true;
       this.sky.showBodies.value = this.enabled;
       if (!this.enabled) {
@@ -150,6 +147,8 @@ export class Daylight {
     slider.oninput = () => { this.live = false; update(); };
     element('sky-now').onclick = () => { this.live = true; update(); };
   }
+
+  setEnabled: (enabled: boolean) => void = () => {};
 
   dispose() {
     window.clearInterval(this.timer);

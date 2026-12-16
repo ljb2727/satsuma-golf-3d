@@ -250,20 +250,53 @@ document.querySelectorAll<HTMLButtonElement>('.layer-btn').forEach((btn) => {
   });
 });
 
-// Sidebar collapse/expand
-btnToggleSidebar.addEventListener('click', () => {
-  sidebar.classList.add('collapsed');
-  btnOpenSidebar.classList.remove('hidden');
-});
 const compact = matchMedia('(max-width: 768px)');
-if (compact.matches) btnToggleSidebar.click();
+const panels = {
+  guide: [btnOpenSidebar, sidebar],
+  measure: [btnMeasure, measureHud],
+  daylight: [document.getElementById('btn-daylight')!, document.getElementById('daylight')!],
+  settings: [btnSettings, settingsPanel],
+} as const;
+type Panel = keyof typeof panels;
+let openPanel: Panel | null = null;
+
+function showPanel(next: Panel | null) {
+  const previous = openPanel;
+  openPanel = next;
+  for (const [key, [button, panel]] of Object.entries(panels)) {
+    const visible = key === next;
+    button.setAttribute('aria-controls', panel.id);
+    button.setAttribute('aria-expanded', String(visible));
+    if (key === 'guide') {
+      sidebar.classList.toggle('collapsed', !visible);
+      sidebar.inert = !visible;
+      button.classList.toggle('hidden', visible);
+    } else {
+      button.classList.toggle('active', visible);
+      button.setAttribute('aria-pressed', String(visible));
+      panel.classList.toggle('hidden', !visible);
+    }
+  }
+  if (previous === 'daylight' || next === 'daylight') golfScene.setDaylight(next === 'daylight');
+  if (measureActive !== (next === 'measure')) {
+    measureActive = next === 'measure';
+    golfScene.setMeasureMode(measureActive);
+    resetRange();
+  }
+}
+for (const name of Object.keys(panels) as Panel[]) {
+  const [button, panel] = panels[name];
+  button.addEventListener('click', () => showPanel(openPanel === name ? null : name));
+  panel.querySelector('.panel-close')?.addEventListener('click', () => {
+    showPanel(null);
+    button.focus({preventScroll:true});
+  });
+}
+btnToggleSidebar.addEventListener('click', () => showPanel(null));
+showPanel(compact.matches ? null : 'guide');
 compact.addEventListener('change', () => {
   if (selectedHoleNum === null) updateDetailCard(null);
-  if (compact.matches) btnToggleSidebar.click();
-});
-btnOpenSidebar.addEventListener('click', () => {
-  sidebar.classList.remove('collapsed');
-  btnOpenSidebar.classList.add('hidden');
+  if (compact.matches && openPanel === 'guide') showPanel(null);
 });
 
 // Hole Navigation & Flyover
@@ -302,7 +335,7 @@ btnPlayTour.addEventListener('click', () => {
 
 // 2D / 3D Toggle
 btnViewMode.addEventListener('click', () => {
-  if (measureActive) btnMeasure.click();
+  if (measureActive) showPanel(null);
   currentTab = 'overview';
   document.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.tab === currentTab);
@@ -390,24 +423,9 @@ gps.onclick = () => {
   }, e=>fail(e.code===1?'위치 권한이 필요합니다':'위치 확인 실패'),{enableHighAccuracy:true,timeout:10000});
 };
 
-btnMeasure.addEventListener('click', () => {
-  measureActive = !measureActive;
-  btnMeasure.classList.toggle('active', measureActive);
-  measureHud.classList.toggle('hidden', !measureActive);
-  golfScene.setMeasureMode(measureActive);
-  resetRange();
-  settingsPanel.classList.add('hidden');
-  btnSettings.classList.remove('active');
-});
-
 btnMeasureClear.addEventListener('click', () => {
   if (cupMode && selectedHoleNum) pins.delete(selectedHoleNum);
   resetRange(cupMode);
-});
-
-btnSettings.addEventListener('click', () => {
-  const open = settingsPanel.classList.toggle('hidden');
-  btnSettings.classList.toggle('active', !open);
 });
 
 sliderExag.addEventListener('input', () => {
