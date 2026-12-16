@@ -64,7 +64,18 @@ export class WindLayer {
     const info = document.createElement('div');
     this.relative.className = 'wind-relative';
     info.append(this.reading, this.relative, link);
-    this.panel.append(this.dial, info, this.button);
+    const fold = document.createElement('button');
+    fold.className = 'wind-fold';
+    const setFolded = (folded: boolean) => {
+      this.panel.classList.toggle('folded', folded);
+      fold.setAttribute('aria-expanded', String(!folded));
+      fold.title = folded ? '바람 나침판 펼치기' : '바람 나침판 접기';
+      fold.setAttribute('aria-label', fold.title);
+      fold.textContent = folded ? '‹' : '›';
+    };
+    fold.onclick = () => setFolded(!this.panel.classList.contains('folded'));
+    setFolded(false);
+    this.panel.append(fold, this.dial, info, this.button);
     document.body.append(this.panel);
     void this.refresh();
     this.timer = window.setInterval(() => void this.refresh(), 600000);

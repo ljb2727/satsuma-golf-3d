@@ -53,6 +53,7 @@ const chkLabels = document.getElementById('chk-labels') as HTMLInputElement;
 let currentTab: 'overview' | 'out' | 'in' = 'overview';
 let selectedHoleNum: number | null = null;
 let measureActive = false;
+let daylightActive = false;
 
 const totalBackYds = HOLES.reduce((acc, h) => acc + h.blueYds, 0);
 const totalRegYds = HOLES.reduce((acc, h) => acc + h.whiteYds, 0);
@@ -251,6 +252,16 @@ document.querySelectorAll<HTMLButtonElement>('.layer-btn').forEach((btn) => {
 });
 
 const compact = matchMedia('(max-width: 768px)');
+const layerSwitcher = document.querySelector<HTMLElement>('.layer-switcher')!;
+const toolbar = document.querySelector<HTMLElement>('.tool-bar')!;
+function positionLayerSwitcher() {
+  if (compact.matches) {
+    settingsPanel.querySelector('.panel-heading')!.after(layerSwitcher);
+  } else {
+    toolbar.before(layerSwitcher);
+  }
+}
+positionLayerSwitcher();
 const panels = {
   guide: [btnOpenSidebar, sidebar],
   measure: [btnMeasure, measureHud],
@@ -261,7 +272,6 @@ type Panel = keyof typeof panels;
 let openPanel: Panel | null = null;
 
 function showPanel(next: Panel | null) {
-  const previous = openPanel;
   openPanel = next;
   for (const [key, [button, panel]] of Object.entries(panels)) {
     const visible = key === next;
@@ -272,21 +282,27 @@ function showPanel(next: Panel | null) {
       sidebar.inert = !visible;
       button.classList.toggle('hidden', visible);
     } else {
-      button.classList.toggle('active', visible);
-      button.setAttribute('aria-pressed', String(visible));
+      const active = key === 'measure' ? measureActive : key === 'daylight' ? daylightActive : visible;
+      button.classList.toggle('active', active);
+      button.setAttribute('aria-pressed', String(active));
       panel.classList.toggle('hidden', !visible);
     }
-  }
-  if (previous === 'daylight' || next === 'daylight') golfScene.setDaylight(next === 'daylight');
-  if (measureActive !== (next === 'measure')) {
-    measureActive = next === 'measure';
-    golfScene.setMeasureMode(measureActive);
-    resetRange();
   }
 }
 for (const name of Object.keys(panels) as Panel[]) {
   const [button, panel] = panels[name];
-  button.addEventListener('click', () => showPanel(openPanel === name ? null : name));
+  button.addEventListener('click', () => {
+    let active = openPanel !== name;
+    if (name === 'measure') {
+      active = measureActive = !measureActive;
+      golfScene.setMeasureMode(active);
+      resetRange();
+    } else if (name === 'daylight') {
+      active = daylightActive = !daylightActive;
+      golfScene.setDaylight(active);
+    }
+    showPanel(active ? name : openPanel === name ? null : openPanel);
+  });
   panel.querySelector('.panel-close')?.addEventListener('click', () => {
     showPanel(null);
     button.focus({preventScroll:true});
@@ -295,6 +311,7 @@ for (const name of Object.keys(panels) as Panel[]) {
 btnToggleSidebar.addEventListener('click', () => showPanel(null));
 showPanel(compact.matches ? null : 'guide');
 compact.addEventListener('change', () => {
+  positionLayerSwitcher();
   if (selectedHoleNum === null) updateDetailCard(null);
   if (compact.matches && openPanel === 'guide') showPanel(null);
 });
@@ -335,7 +352,7 @@ btnPlayTour.addEventListener('click', () => {
 
 // 2D / 3D Toggle
 btnViewMode.addEventListener('click', () => {
-  if (measureActive) showPanel(null);
+  if (openPanel === 'measure') showPanel(null);
   currentTab = 'overview';
   document.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.tab === currentTab);
@@ -514,11 +531,22 @@ golfScene
     loadingStatus.textContent = msg;
   })
   .then(() => {
-    document.querySelector('.wind-panel')?.append(btnFlyover);
     updateDetailCard(null);
     setTimeout(()=>document.getElementById('gestures')?.remove(), 7500);
     loadingOverlay.classList.add('fade-out');
-    setTimeout(() => loadingOverlay.remove(), 450);
+    setTimeout(() => {
+      loadingOverlay.remove();
+      const firstHole = document.querySelector('.hole-circle-badge[data-hole="1"]');
+      if (!firstHole || selectedHoleNum !== null) return;
+      try {
+        const key = 'satsuma.firstHoleHintShown';
+        if (localStorage.getItem(key)) return;
+        localStorage.setItem(key, '1');
+      } catch {
+        // The hint still works when browser storage is unavailable.
+      }
+      firstHole.classList.add('hole-hint');
+    }, 450);
   })
   .catch((err) => {
     console.error(err);

@@ -80,11 +80,11 @@
 
           <div class="detail-actions">
             <button id="btn-prev-hole" class="action-btn secondary" disabled>◀ 이전</button>
-            <button id="btn-flyover" class="wind-action">✈ 홀 플라이오버</button>
             <button id="btn-next-hole" class="action-btn secondary">다음 ▶</button>
           </div>
         </div>
       </aside>
+      <button id="btn-flyover" class="glass-panel wind-action">✈ 홀 플라이오버</button>
 
       <!-- Floating Sidebar Restore Button -->
       <button id="btn-open-sidebar" class="glass-panel floating-open-btn hidden" title="코스 가이드 열기">
@@ -93,9 +93,9 @@
 
       <!-- Top Right Controls -->
       <div class="top-right-controls">
-        <div class="glass-panel layer-switcher">
-          <button class="layer-btn active" data-layer="simulator">⛳ 시뮬레이터 HD</button>
-          <button class="layer-btn" data-layer="aerial">실사 4K</button>
+        <div class="glass-panel layer-switcher" role="group" aria-label="지도 표시 유형">
+          <button class="layer-btn active" data-layer="simulator"><span>⛳ </span>시뮬레이터<span> HD</span></button>
+          <button class="layer-btn" data-layer="aerial">실사<span> 4K</span></button>
           <button class="layer-btn" data-layer="topo">지형도</button>
           <button class="layer-btn" data-layer="elevation">등고선</button>
         </div>

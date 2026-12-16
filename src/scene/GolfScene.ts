@@ -774,6 +774,7 @@ export class GolfScene {
       // Golfapedia-style Circular Green Hole Number Badge
       const labelEl = document.createElement('button');
       labelEl.className = 'hole-circle-badge';
+      labelEl.dataset.hole = String(hole.number);
       labelEl.textContent = String(hole.number);
       labelEl.title = `${hole.number}번 홀 (Par ${hole.par} · ${hole.blueYds} yds)`;
       labelEl.addEventListener('click', (e) => {
@@ -963,6 +964,7 @@ export class GolfScene {
     if (!keepAutoTour) this.autoTourActive = false;
     this.stopFlyover(keepAutoTour);
     this.selectedHole = holeNum;
+    if (holeNum !== null) this.labelsLayer.querySelector('.hole-hint')?.classList.remove('hole-hint');
 
     this.shotCenter = undefined;
     const h = this.refreshHole();
