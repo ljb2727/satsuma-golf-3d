@@ -340,7 +340,7 @@ function showRange() {
   const end = pins.get(hole.number);
   if (origin) golfScene.measureTo(origin,end ?? hole.green);
   else if (end) golfScene.markPin(end);
-  measureHint.textContent = hole.number + 'H · ' + (end ? '지정 핀' : '그린 중앙 (홀컵 추정)') +
+  measureHint.textContent = hole.number + 'H · ' + (end ? '조절한 홀컵 위치' : '그린 중앙 (홀컵 추정)') +
     (origin ? accuracy : ' · 출발 지점을 선택하세요.');
 }
 function resetRange(useCup = selectedHoleNum !== null) {
@@ -377,7 +377,7 @@ pair.onclick = () => resetRange(false);
 pin.onclick = () => {
   requestId++;
   placing = !placing;
-  if (placing) measureHint.textContent = '지도에서 홀컵 위치를 찍으세요. 핀 지정 재선택 시 취소';
+  if (placing) measureHint.textContent = '지도에서 홀컵 위치를 찍으세요. ‘홀컵 위치 조절’을 다시 누르면 취소됩니다.';
   else showRange();
 };
 gps.onclick = () => {

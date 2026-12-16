@@ -1175,7 +1175,12 @@ export class GolfScene {
     this.onMeasureUpdate?.(0);
   }
 
+  private measureTags: ProjectedTag[] = [];
+  private cupOnly = false;
+
   private clearPins() {
+    for (const tag of this.measureTags) tag.el.remove();
+    this.measureTags = [];
     for (const child of this.measureGroup.children) {
       if (child instanceof THREE.Mesh) {
         child.geometry.dispose();
@@ -1186,6 +1191,7 @@ export class GolfScene {
   }
 
   public markPin([x,z]: [number,number]) {
+    this.cupOnly = true;
     this.measurePoints = [new THREE.Vector3(x,0,z)];
     this.rebuildMeasureVisuals();
   }
@@ -1198,11 +1204,22 @@ export class GolfScene {
     const updatedPts = this.measurePoints.map((p) => new THREE.Vector3(p.x, this.sampleWorldY(p.x, p.z), p.z));
     this.measurePoints = updatedPts;
 
-    for (const p of updatedPts) {
-      const pin = new THREE.Mesh(new THREE.SphereGeometry(4, 12, 12), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
-      pin.position.set(p.x, p.y + 4, p.z);
-      this.measureGroup.add(pin);
-    }
+    updatedPts.forEach((anchor, index) => {
+      const el = document.createElement('div');
+      el.className = 'measure-dot';
+      if (index === 0) {
+        const label = document.createElement('span');
+        label.textContent = this.cupOnly ? '홀컵' : '출발';
+        const end = updatedPts[1];
+        if (end) {
+          const meters = Math.hypot(end.x - anchor.x, end.z - anchor.z);
+          label.textContent += ` · ${Math.round(meters * 1.09361)} yd (${Math.round(meters)} m)`;
+        }
+        el.appendChild(label);
+      }
+      this.labelsLayer.appendChild(el);
+      this.measureTags.push({el, anchor});
+    });
 
     if (updatedPts.length === 2) {
       const [a, b] = updatedPts;
@@ -1213,14 +1230,14 @@ export class GolfScene {
         const t = i / 20;
         const x = THREE.MathUtils.lerp(a.x, b.x, t);
         const z = THREE.MathUtils.lerp(a.z, b.z, t);
-        const y = this.sampleWorldY(x, z) + Math.sin(t * Math.PI) * lift + 2.5;
+        const y = this.sampleWorldY(x, z) + Math.sin(t * Math.PI) * lift;
         curvePts.push(new THREE.Vector3(x, y, z));
       }
-      const tube = new THREE.Mesh(
-        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(curvePts), 28, 1.6, 6, false),
-        new THREE.MeshBasicMaterial({ color: 0xfef08a })
-      );
-      this.measureGroup.add(tube);
+      const line = this.routeLine(curvePts, 0xfef08a, 2.5);
+      line.material.depthTest = false;
+      line.material.depthWrite = false;
+      line.renderOrder = 100;
+      this.measureGroup.add(line);
     }
   }
 
@@ -1283,6 +1300,7 @@ export class GolfScene {
 
   private addPoint(pt: THREE.Vector3) {
     if (this.measurePoints.length >= 2) this.measurePoints = [];
+    this.cupOnly = false;
     this.measurePoints.push(pt.clone());
     const start = this.measurePoints[0];
     this.shotCenter = [start.x,start.z];
@@ -1339,6 +1357,7 @@ export class GolfScene {
       if (this.showLabels && this.selectedHole === null) projectEl(hv.labelEl, hv.labelAnchor);
       else hv.labelEl.style.display = 'none';
     }
+    for (const tag of this.measureTags) projectEl(tag.el, tag.anchor);
     const remaining: ProjectedTag[] = [];
     for (const tag of this.yardageTags) {
       if (tag.el.classList.contains('remaining')) remaining.push(tag);
