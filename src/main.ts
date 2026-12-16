@@ -256,12 +256,6 @@ btnToggleSidebar.addEventListener('click', () => {
   btnOpenSidebar.classList.remove('hidden');
 });
 const compact = matchMedia('(max-width: 768px)');
-function placeFlyoverButton() {
-  const panel = document.querySelector('.wind-panel');
-  if (compact.matches && panel) panel.append(btnFlyover);
-  else btnNextHole.before(btnFlyover);
-}
-compact.addEventListener('change', placeFlyoverButton);
 if (compact.matches) btnToggleSidebar.click();
 compact.addEventListener('change', () => {
   if (selectedHoleNum === null) updateDetailCard(null);
@@ -502,7 +496,7 @@ golfScene
     loadingStatus.textContent = msg;
   })
   .then(() => {
-    placeFlyoverButton();
+    document.querySelector('.wind-panel')?.append(btnFlyover);
     updateDetailCard(null);
     setTimeout(()=>document.getElementById('gestures')?.remove(), 7500);
     loadingOverlay.classList.add('fade-out');

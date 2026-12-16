@@ -46,7 +46,7 @@ export class WindLayer {
     this.panel.className = 'glass-panel wind-panel';
     this.reading.textContent = '바람 조회 중';
     this.reading.className = 'wind-reading';
-    this.button.className = 'wind-toggle';
+    this.button.className = 'wind-toggle wind-action';
     this.button.setAttribute('aria-label','바람 화살표');
     this.button.title = '전체 보기에서만 바람 화살표를 표시합니다';
     this.toggle.onchange = this.syncToggle;

@@ -233,7 +233,7 @@ body,
   position: fixed;
   top: 14px;
   left: 14px;
-  bottom: 66px;
+  bottom: 14px;
   width: 308px;
   z-index: 20;
   display: flex;
@@ -485,7 +485,7 @@ body,
 
 .detail-actions {
   display: grid;
-  grid-template-columns: 58px 1fr 58px;
+  grid-template-columns: 1fr 1fr;
   gap: 5px;
 }
 
@@ -496,16 +496,6 @@ body,
   font-size: 12px;
   font-weight: 700;
   cursor: pointer;
-}
-
-.action-btn.primary {
-  background: linear-gradient(135deg, #16a34a, #15803d);
-  color: #ffffff;
-}
-
-.action-btn.primary.flying {
-  background: linear-gradient(135deg, #f59e0b, #d97706);
-  color: #1c1917;
 }
 
 .action-btn.secondary {
@@ -815,7 +805,7 @@ body.sky-facing #scene-canvas { pointer-events:none; }
 .wind-panel, .map-pad {
   position: fixed;
   right: 12px;
-  bottom: calc(72px + env(safe-area-inset-bottom));
+  bottom: calc(14px + env(safe-area-inset-bottom));
   z-index: 17;
   display: flex;
   align-items: center;
@@ -823,19 +813,31 @@ body.sky-facing #scene-canvas { pointer-events:none; }
   padding: 7px 12px 7px 7px;
 }
 .wind-relative:not([hidden]) { display: block; font: 12px system-ui; color: white; }
-.wind-panel .wind-toggle {
+.wind-panel {
+  display:grid;
+  grid-template-columns:auto minmax(0,auto) auto;
+  grid-template-rows:repeat(2, 34px);
+  gap:5px 10px;
+}
+.wind-panel > :not(button) { grid-row:1 / 3; }
+.wind-panel .wind-action {
+  grid-column:3;
+  height:100%;
+  white-space:nowrap;
   display: block;
-  font: 600 13px system-ui;
+  font: 600 12px system-ui;
   color: #91f8ff;
   background: transparent;
-  border: 0;
+  border:1px solid #74ddd3;
+  border-radius:18px;
+  padding:0 10px;
   cursor: pointer;
   min-height: 32px;
 }
-.wind-panel .wind-toggle { font-size:12px; border:1px solid #74ddd3; border-radius:16px; padding:0 10px; }
+.wind-panel .wind-action:hover { background:#74ddd31a; }
+.wind-panel .wind-action.flying { color:#ffcf68; border-color:currentColor; }
 .wind-panel .wind-toggle[aria-pressed=false] { color:#eee; border-color:#ffffff66; }
 .wind-reading { font:600 13px system-ui; color:#91f8ff; line-height:24px; }
-@media(max-width:360px) { .wind-panel { gap:4px; padding:4px; } .wind-panel .wind-toggle { padding:0 5px; } .wind-reading {font-size:11px;} }
 .wind-panel a { color: #c3d6ce; font-size: 11px; }
 .wind-dial {
   position: relative;
@@ -856,7 +858,7 @@ body.sky-facing #scene-canvas { pointer-events:none; }
   clip-path: polygon(50% 0,100% 56%,65% 46%,65% 84%,82% 100%,18% 100%,35% 84%,35% 46%,0 56%);
 }
 .map-pad {
-  bottom: calc(174px + env(safe-area-inset-bottom));
+  bottom: calc(115px + env(safe-area-inset-bottom));
   display: grid;
   grid-template-columns: repeat(3, 42px);
   gap: 2px;
@@ -937,26 +939,21 @@ body.sky-facing #scene-canvas { pointer-events:none; }
 
   .wind-panel {
     bottom: calc(64px + env(safe-area-inset-bottom));
-    display: grid;
-    grid-template-columns: auto minmax(0,auto) auto;
-    grid-template-rows: 32px 38px;
+    grid-template-rows: repeat(2, 35px);
     gap: 4px 8px;
     max-width: calc(100vw - 12px);
     padding: 5px 7px;
   }
-  .wind-panel > :not(button) { grid-row: 1 / 3; }
-  .wind-panel .wind-toggle, .wind-panel #btn-flyover { grid-column: 3; }
-  .wind-panel #btn-flyover { height: 100%; padding: 0 6px; white-space: nowrap; }
+  .wind-panel .wind-action { padding:0 6px; }
   .wind-reading { font-size: 12px; }
 }
 @media (max-width: 380px) {
   .wind-panel { column-gap: 4px; padding-inline: 4px; }
-  .wind-panel #btn-flyover, .wind-reading, .wind-relative:not([hidden]) { font-size: 11px; }
+  .wind-panel .wind-action, .wind-reading, .wind-relative:not([hidden]) { font-size: 11px; }
   .wind-reading { line-height: 15px; }
 }
-@media (max-height: 520px) {
-  .map-pad { bottom: 66px; right: 356px; }
-  .wind-panel { right: 6px; bottom: 66px; }
+@media (min-width:769px) and (max-height:520px) {
+  .map-pad { bottom:14px; right:376px; }
 }
 
 .measuring .hole-circle-badge { pointer-events:none; visibility:hidden; }
