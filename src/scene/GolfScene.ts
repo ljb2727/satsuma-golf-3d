@@ -1,6 +1,10 @@
+import { Line2 } from 'three/examples/jsm/lines/Line2.js';
+import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
+import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import * as THREE from 'three';
+import { WindLayer } from './WindLayer';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { CLUBHOUSE_POS, HOLES, HoleInfo } from '../data/holes';
+import { HOLES, HoleInfo } from '../data/holes';
 
 export type MapLayer = 'simulator' | 'aerial' | 'topo' | 'elevation';
 
@@ -52,12 +56,6 @@ export interface MeasureResult {
   playsLikeYards: number;
 }
 
-export interface CursorTelemetry {
-  elevMeters: number;
-  lat: number;
-  lon: number;
-}
-
 interface CameraAnim {
   startPos: THREE.Vector3;
   endPos: THREE.Vector3;
@@ -75,6 +73,7 @@ interface FlyoverAnim {
 }
 
 interface ProjectedTag {
+  arc?: THREE.Vector3[];
   el: HTMLElement;
   anchor: THREE.Vector3;
 }
@@ -101,7 +100,7 @@ export class GolfScene {
   private heightData!: Float32Array;
   private pondsData: PondInfo[] = [];
   private osmData!: OsmData;
-  private exaggeration = 1.15;
+  private exaggeration = 1.35;
   private is2DMode = false;
 
   private terrainMesh!: THREE.Mesh;
@@ -124,15 +123,18 @@ export class GolfScene {
   private osmGroup = new THREE.Group();
   private holesGroup = new THREE.Group();
   private activeGuideGroup = new THREE.Group();
-  private clubhouseGroup = new THREE.Group();
   private measureGroup = new THREE.Group();
 
   private holeVisuals: HoleVisual[] = [];
   private yardageTags: ProjectedTag[] = [];
   private showYardageMarkers = true;
-  private clubhouseLabelEl!: HTMLDivElement;
-  private clubhouseAnchor = new THREE.Vector3();
 
+  private rings = new THREE.Group();
+  private ringTags: ProjectedTag[] = [];
+  private ringsEnabled = true;
+  private gpsCenter?: [number, number];
+  private gpsHole?: number;
+  private shotCenter?: [number, number];
   private selectedHole: number | null = null;
   private showLabels = true;
   private cameraAnim: CameraAnim | null = null;
@@ -147,7 +149,6 @@ export class GolfScene {
   private measureMode = false;
   private measurePoints: THREE.Vector3[] = [];
   private onMeasureUpdate?: (ptsCount: number, res?: MeasureResult) => void;
-  private onTelemetry?: (t: CursorTelemetry) => void;
   private onSelectHoleFrom3D?: (holeNum: number) => void;
 
   private animFrameId = 0;
@@ -156,7 +157,6 @@ export class GolfScene {
     canvas: HTMLCanvasElement,
     labelsLayer: HTMLElement,
     callbacks: {
-      onTelemetry?: (t: CursorTelemetry) => void;
       onMeasureUpdate?: (ptsCount: number, res?: MeasureResult) => void;
       onSelectHoleFrom3D?: (holeNum: number) => void;
       onFlyoverEnd?: () => void;
@@ -165,7 +165,6 @@ export class GolfScene {
   ) {
     this.canvas = canvas;
     this.labelsLayer = labelsLayer;
-    this.onTelemetry = callbacks.onTelemetry;
     this.onMeasureUpdate = callbacks.onMeasureUpdate;
     this.onSelectHoleFrom3D = callbacks.onSelectHoleFrom3D;
     this.onFlyoverEnd = callbacks.onFlyoverEnd;
@@ -190,6 +189,11 @@ export class GolfScene {
     this.camera.position.set(340, 520, 790);
 
     this.controls = new OrbitControls(this.camera, canvas);
+    this.controls.mouseButtons.LEFT = THREE.MOUSE.PAN;
+    this.controls.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
+    this.controls.touches.ONE = THREE.TOUCH.PAN;
+    this.controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
+    this.controls.screenSpacePanning = false;
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.08;
     this.controls.maxPolarAngle = Math.PI * 0.488;
@@ -201,10 +205,9 @@ export class GolfScene {
 
     this.osmGroup.visible = false;
     this.scene.add(this.pondsGroup);
-    this.scene.add(this.osmGroup);
+    this.scene.add(this.osmGroup, this.rings);
     this.scene.add(this.holesGroup);
     this.scene.add(this.activeGuideGroup);
-    this.scene.add(this.clubhouseGroup);
     this.scene.add(this.measureGroup);
 
     this.bindEvents();
@@ -288,12 +291,16 @@ export class GolfScene {
 
     onStatus?.('3D 코스 지형 및 18홀 야디지 가이드 구성 중...');
     this.buildTerrain();
+    this.createPad();
     this.buildPonds();
     this.buildOsmFeatures();
-    this.buildClubhouse();
     this.buildHoles();
 
     this.flyToOverview(false);
+    this.wind = new WindLayer(this.scene, this.meta);
+    window.addEventListener('keydown', this.handleArrow);
+    window.addEventListener('keyup', this.handleArrow);
+    window.addEventListener('blur', this.clearKeys);
     this.animate();
     return this.meta;
   }
@@ -453,7 +460,12 @@ export class GolfScene {
              float wBk = smoothstep(0.40, 0.68, bkRaw);
              courseCol = mix(courseCol, colSand, wBk);
 
-             diffuseColor.rgb = mix(photoCol * 0.95, courseCol, inCourse);
+             vec3 slope = normalize(cross(dFdx(vSimWorldPos), dFdy(vSimWorldPos)));
+             float relief = dot(slope, normalize(vec3(0.65, 0.55, 0.65)));
+             float shade = clamp(1.0 + 0.92 * (relief - 0.513), 0.55, 1.34);
+             vec3 groundColor = mix(photoCol * 0.95, courseCol, inCourse);
+             vec3 shadowTint = mix(vec3(0.79, 0.9, 1.0), vec3(1.0), smoothstep(0.55, 1.0, shade));
+             diffuseColor.rgb = groundColor * shade * shadowTint;
            }`
         )
         .replace(
@@ -608,51 +620,6 @@ export class GolfScene {
     }
   }
 
-  private buildClubhouse() {
-    this.clubhouseGroup.clear();
-    const [cx, cz] = CLUBHOUSE_POS;
-    const cy = this.sampleWorldY(cx, cz);
-
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
-    const glassMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.15, metalness: 0.7 });
-    const roofMat = new THREE.MeshStandardMaterial({ color: 0x2c3e50, roughness: 0.6 });
-
-    const wing1 = new THREE.Mesh(new THREE.BoxGeometry(62, 19, 22), wallMat);
-    wing1.position.set(cx, cy + 9.5, cz - 4);
-    wing1.rotation.y = 0.48;
-    wing1.castShadow = true;
-
-    const glass1 = new THREE.Mesh(new THREE.BoxGeometry(58, 9, 23.2), glassMat);
-    glass1.position.set(cx, cy + 10.5, cz - 4);
-    glass1.rotation.y = 0.48;
-
-    const roof1 = new THREE.Mesh(new THREE.BoxGeometry(66, 3.2, 26), roofMat);
-    roof1.position.set(cx, cy + 20.5, cz - 4);
-    roof1.rotation.y = 0.48;
-    roof1.castShadow = true;
-
-    const wing2 = new THREE.Mesh(new THREE.BoxGeometry(24, 14, 50), wallMat);
-    wing2.position.set(cx + 14, cy + 7, cz + 24);
-    wing2.rotation.y = 0.22;
-    wing2.castShadow = true;
-
-    const roof2 = new THREE.Mesh(new THREE.BoxGeometry(28, 2.8, 54), roofMat);
-    roof2.position.set(cx + 14, cy + 15.2, cz + 24);
-    roof2.rotation.y = 0.22;
-    roof2.castShadow = true;
-
-    this.clubhouseGroup.add(wing1, glass1, roof1, wing2, roof2);
-    this.clubhouseAnchor.set(cx, cy + 34, cz + 6);
-
-    if (!this.clubhouseLabelEl) {
-      this.clubhouseLabelEl = document.createElement('div');
-      this.clubhouseLabelEl.className = 'hole-label-pill';
-      this.clubhouseLabelEl.textContent = '🏨 클럽하우스 · 온천';
-      this.clubhouseLabelEl.addEventListener('click', () => this.flyToPoint(cx, cz, 195));
-      this.labelsLayer.appendChild(this.clubhouseLabelEl);
-    }
-  }
-
   private sampleGroundRibbonPoints(waypoints: [number, number][], lift = 1.35): THREE.Vector3[] {
     const pts: THREE.Vector3[] = [];
     for (let s = 0; s < waypoints.length - 1; s++) {
@@ -671,16 +638,17 @@ export class GolfScene {
     return pts;
   }
 
+  // Screen-space widths keep the route legible at both tee and overview zoom levels.
+  private routeLine(points: THREE.Vector3[], color: number, linewidth: number) {
+    const geometry = new LineGeometry().setPositions(points.flatMap(p => [p.x,p.y,p.z]));
+    return new Line2(geometry, new LineMaterial({color, linewidth}));
+  }
+
   private buildHoles() {
     this.holesGroup.clear();
     for (const hv of this.holeVisuals) hv.labelEl.remove();
     this.holeVisuals = [];
 
-    const whiteLineMat = new THREE.MeshBasicMaterial({
-      color: 0xffffff,
-      transparent: true,
-      opacity: 0.86,
-    });
     const pinDotMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
     const pinCenterMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
@@ -691,10 +659,7 @@ export class GolfScene {
       // Clean white ground-hugging routing line following exact multi-point curved fairway!
       const waypoints: [number, number][] = hole.waypoints;
       const curvePts = this.sampleGroundRibbonPoints(waypoints, 1.4);
-      const overviewLine = new THREE.Mesh(
-        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(curvePts), 36, 1.35, 6, false),
-        whiteLineMat.clone()
-      );
+      const overviewLine = this.routeLine(curvePts, 0xffffff, 1.25);
       group.add(overviewLine);
 
       // Glowing Lime-Green Pin Disc on Green
@@ -765,6 +730,12 @@ export class GolfScene {
    * and remaining-to-green yardage markers (200, 150, 100, 50) along the fairway!
    */
   private buildActiveHoleYardageGuide(hole: HoleInfo | null) {
+    for (const child of this.activeGuideGroup.children) {
+      if (child instanceof THREE.Mesh) {
+        child.geometry.dispose();
+        child.material.dispose();
+      }
+    }
     this.activeGuideGroup.clear();
     for (const tag of this.yardageTags) tag.el.remove();
     this.yardageTags = [];
@@ -818,11 +789,8 @@ export class GolfScene {
       return poly[poly.length - 1];
     };
 
-    // 1. Multi-color segmented tube along fairway:
-    //    0..150 yds: Red (#ef4444)
-    //    150..260 yds: Bright Green (#22c55e)
-    //    260..430 yds: Royal Blue (#3b82f6)
-    //    430..Total yds: Gold (#f59e0b)
+    // Distances along the route from the blue tee, scaled to the listed hole length.
+    const par4Finish = Math.max(270, hole.blueYds - 45);
     const zones: [number, number, number][] =
       hole.par === 3
         ? [
@@ -833,8 +801,8 @@ export class GolfScene {
         ? [
             [0, 150, 0xef4444],
             [150, Math.min(265, hole.blueYds - 55), 0x22c55e],
-            [Math.min(265, hole.blueYds - 55), Math.max(270, hole.blueYds - 45), 0x3b82f6],
-            [Math.min(hole.blueYds - 45, hole.blueYds * 0.86), hole.blueYds, 0xf59e0b],
+            [Math.min(265, hole.blueYds - 55), par4Finish, 0x3b82f6],
+            [par4Finish, hole.blueYds, 0xf59e0b],
           ]
         : [
             [0, 150, 0xef4444],
@@ -851,15 +819,11 @@ export class GolfScene {
         const p = pointAtYds(THREE.MathUtils.lerp(y0, y1, k / nSteps));
         segPts.push(new THREE.Vector3(p.x, this.sampleWorldY(p.x, p.z) + 1.65, p.z));
       }
-      const tube = new THREE.Mesh(
-        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(segPts), nSteps * 2, 1.65, 6, false),
-        new THREE.MeshBasicMaterial({ color: hex })
-      );
-      this.activeGuideGroup.add(tube);
+      this.activeGuideGroup.add(this.routeLine(segPts, hex, 2.5));
     }
 
     // 2. White Crossbar Ticks & Carry Distance Tags from Tee (150, 300, 450, Total yds)
-    const tickMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+
     const carryStops = [150, 300, 450].filter((y) => y < hole.blueYds - 35);
     for (const cy of carryStops) {
       const p = pointAtYds(cy);
@@ -867,12 +831,12 @@ export class GolfScene {
       const pz = p.dx;
       const a = new THREE.Vector3(p.x - px * 8, this.sampleWorldY(p.x - px * 8, p.z - pz * 8) + 1.8, p.z - pz * 8);
       const b = new THREE.Vector3(p.x + px * 8, this.sampleWorldY(p.x + px * 8, p.z + pz * 8) + 1.8, p.z + pz * 8);
-      const tick = new THREE.Mesh(new THREE.TubeGeometry(new THREE.LineCurve3(a, b), 2, 0.75, 5, false), tickMat);
+      const tick = this.routeLine([a,b], 0xffffff, 1.5);
       this.activeGuideGroup.add(tick);
 
       const el = document.createElement('div');
       el.className = 'yardage-carry-tag';
-      el.textContent = `${cy} yds`;
+      el.textContent = `티에서 ${cy} yd`;
       this.labelsLayer.appendChild(el);
       this.yardageTags.push({
         el,
@@ -883,7 +847,7 @@ export class GolfScene {
     // Total hole yardage tag at the Green Pin
     const totalEl = document.createElement('div');
     totalEl.className = 'yardage-carry-tag pin-total';
-    totalEl.textContent = `${hole.blueYds} yds`;
+    totalEl.textContent = `총 ${hole.blueYds} yd`;
     this.labelsLayer.appendChild(totalEl);
     this.yardageTags.push({
       el: totalEl,
@@ -910,8 +874,8 @@ export class GolfScene {
       this.activeGuideGroup.add(dot);
 
       const rEl = document.createElement('div');
-      rEl.className = 'yardage-rem-tag';
-      rEl.textContent = `${rem}`;
+      rEl.className = 'distance-callout remaining';
+      rEl.textContent = `잔여 ${rem} yd`;
       this.labelsLayer.appendChild(rEl);
       this.yardageTags.push({
         el: rEl,
@@ -925,17 +889,8 @@ export class GolfScene {
     this.stopFlyover(keepAutoTour);
     this.selectedHole = holeNum;
 
-    for (const hv of this.holeVisuals) {
-      const isSelected = hv.hole.number === holeNum;
-      hv.labelEl.classList.toggle('active', isSelected);
-      // Hide white overview line on the selected hole since multi-color yardage line replaces it!
-      hv.overviewLine.visible = !isSelected;
-      (hv.overviewLine.material as THREE.MeshBasicMaterial).opacity = holeNum === null ? 0.88 : 0.42;
-      hv.labelEl.style.opacity = holeNum === null || isSelected ? '1' : '0.68';
-    }
-
-    const h = holeNum !== null ? HOLES.find((x) => x.number === holeNum) ?? null : null;
-    this.buildActiveHoleYardageGuide(h);
+    this.shotCenter = undefined;
+    const h = this.refreshHole();
 
     if (!h) {
       this.flyToOverview(true);
@@ -955,29 +910,37 @@ export class GolfScene {
       return;
     }
 
-    const teeY = this.sampleWorldY(h.tee[0], h.tee[1]);
-    const greenY = this.sampleWorldY(h.green[0], h.green[1]);
-    const midX = h.ip ? h.ip[0] : (h.tee[0] + h.green[0]) * 0.5;
-    const midZ = h.ip ? h.ip[1] : (h.tee[1] + h.green[1]) * 0.5;
-    const midY = this.sampleWorldY(midX, midZ);
+    // Match the reference framing with both endpoints on the vertical centerline.
+    const tee = new THREE.Vector3(h.tee[0], this.sampleWorldY(...h.tee), h.tee[1]);
+    const green = new THREE.Vector3(h.green[0], this.sampleWorldY(...h.green), h.green[1]);
+    const forward = green.clone().sub(tee).setY(0);
+    const length = forward.length();
+    forward.normalize();
+    const pitch = THREE.MathUtils.degToRad(58);
+    const halfFov = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const slopeAt = (screenY: number) =>
+      Math.tan(pitch + Math.atan((2 * screenY - 1) * halfFov));
+    // Leave the tee above the wind panel on narrow screens.
+    const bottomMargin = window.innerWidth <= 768 ? 175 : 85;
+    const near = slopeAt(THREE.MathUtils.clamp(1 - bottomMargin / window.innerHeight, .64, .855));
+    const far = slopeAt(Math.max(.20, Math.min(.31, 138 / window.innerHeight)));
 
-    // Elevated behind-the-tee Golfapedia camera framing all stacked tee pads & full fairway!
-    const dir = new THREE.Vector2(
-      (h.ip ? h.ip[0] : h.green[0]) - h.tee[0],
-      (h.ip ? h.ip[1] : h.green[1]) - h.tee[1]
-    ).normalize();
-    const camPos = new THREE.Vector3(
-      h.tee[0] - dir.x * 105,
-      Math.max(teeY, greenY * 0.35 + teeY * 0.65) + 68,
-      h.tee[1] - dir.y * 105
-    );
-    const target = new THREE.Vector3(midX, midY + 6, midZ);
+    // Intersect the two framing rays using the rendered terrain heights.
+    const setback = (length * far + green.y - tee.y) / (near - far);
+    const height = setback * near;
+    const camPos = tee.clone().addScaledVector(forward, -setback);
+    camPos.y += height;
+    const grade = (green.y - tee.y) / length;
+    const aimDistance = (height + setback * grade) / (Math.tan(pitch) + grade);
+    const target = camPos.clone().addScaledVector(forward, aimDistance);
+    target.y -= aimDistance * Math.tan(pitch);
     this.startCameraAnim(camPos, target, 950);
   }
 
   public startAutoTour(startHole = 1) {
     this.is2DMode = false;
     this.controls.enableRotate = true;
+    this.pad.classList.remove('flat');
     this.autoTourActive = true;
     this.onAutoTourStep?.(startHole);
     this.selectHole(startHole, true);
@@ -1000,6 +963,7 @@ export class GolfScene {
 
     this.is2DMode = false;
     this.controls.enableRotate = true;
+    this.pad.classList.remove('flat');
     this.cameraAnim = null;
 
     const dir = new THREE.Vector2(h.green[0] - h.tee[0], h.green[1] - h.tee[1]).normalize();
@@ -1046,35 +1010,8 @@ export class GolfScene {
 
   public set2DMode(enable2D: boolean) {
     this.is2DMode = enable2D;
-    this.stopAutoTour();
-    if (enable2D) {
-      // Crisp North-up top-down 2D tactical map view (like Golfapedia Overview!)
-      const cx = this.selectedHole
-        ? (() => {
-            const h = HOLES.find((x) => x.number === this.selectedHole)!;
-            return (h.tee[0] + h.green[0]) * 0.5;
-          })()
-        : -185;
-      const cz = this.selectedHole
-        ? (() => {
-            const h = HOLES.find((x) => x.number === this.selectedHole)!;
-            return (h.tee[1] + h.green[1]) * 0.5;
-          })()
-        : 35;
-      const cy = this.sampleWorldY(cx, cz);
-      const height = (this.selectedHole ? 830 : 1580) / Math.min(1, this.camera.aspect);
-      this.startCameraAnim(
-        new THREE.Vector3(cx, cy + height, cz + 2),
-        new THREE.Vector3(cx, cy, cz),
-        900
-      );
-    } else {
-      if (this.selectedHole !== null) {
-        this.selectHole(this.selectedHole);
-      } else {
-        this.flyToOverview(true);
-      }
-    }
+    this.controls.enableRotate = !enable2D;
+    this.pad.classList.toggle('flat', enable2D);
   }
 
   public get2DMode(): boolean {
@@ -1095,7 +1032,7 @@ export class GolfScene {
       return;
     }
 
-    const endPos = new THREE.Vector3(-40, 780, 860);
+    const endPos = new THREE.Vector3(-40, 605, 975);
     const endTarget = new THREE.Vector3(-235, 135, 25);
     if (this.camera.aspect < 1) endPos.set(-235, 1100, 460);
     const fit = Math.max(1, 1.5 / this.camera.aspect);
@@ -1107,16 +1044,6 @@ export class GolfScene {
       this.controls.target.copy(endTarget);
       this.controls.update();
     }
-  }
-
-  public flyToPoint(x: number, z: number, heightOffset = 180) {
-    this.stopFlyover();
-    const y = this.sampleWorldY(x, z);
-    this.startCameraAnim(
-      new THREE.Vector3(x + 145, y + heightOffset, z + 170),
-      new THREE.Vector3(x, y + 10, z),
-      850
-    );
   }
 
   private startCameraAnim(endPos: THREE.Vector3, endTarget: THREE.Vector3, duration: number) {
@@ -1147,25 +1074,76 @@ export class GolfScene {
     this.updateTerrainGeometry();
     this.buildPonds();
     this.buildOsmFeatures();
-    this.buildClubhouse();
     this.buildHoles();
-    if (this.selectedHole !== null) {
-      const h = HOLES.find((x) => x.number === this.selectedHole) ?? null;
-      for (const hv of this.holeVisuals) {
-        const isSel = hv.hole.number === this.selectedHole;
-        hv.labelEl.classList.toggle('active', isSel);
-        hv.overviewLine.visible = !isSel;
-        hv.labelEl.style.opacity = isSel ? '1' : '0.68';
-      }
-      this.buildActiveHoleYardageGuide(h);
-    }
+    this.refreshHole();
     this.rebuildMeasureVisuals();
+  }
+
+  private refreshHole() {
+    const hole = HOLES.find(h => h.number === this.selectedHole) ?? null;
+    for (const hv of this.holeVisuals) {
+      const active = hv.hole === hole;
+      hv.group.visible = !hole || active;
+      hv.labelEl.classList.toggle('active', active);
+      hv.overviewLine.visible = !active || !this.showYardageMarkers;
+    }
+    this.buildActiveHoleYardageGuide(hole);
+    this.rebuildRings();
+    return hole;
+  }
+
+  public setRings(enabled:boolean) {
+    this.ringsEnabled = enabled;
+    this.rebuildRings();
+  }
+
+  public setGpsCenter(center?: [number,number], hole?:number) {
+    this.gpsHole = hole;
+    this.gpsCenter = center;
+    if (!this.shotCenter) this.rebuildRings();
+  }
+
+  private clearRings() {
+    for (const tag of this.ringTags) tag.el.remove();
+    this.ringTags = [];
+    for (const line of this.rings.children) {
+      if (line instanceof THREE.Line) {
+        line.geometry.dispose();
+        line.material.dispose();
+      }
+    }
+    this.rings.clear();
+  }
+
+  private rebuildRings() {
+    this.clearRings();
+    const hole = HOLES.find(h => h.number === this.selectedHole);
+    if (!this.ringsEnabled || !hole) return;
+    const [x,z] = this.shotCenter ?? (this.gpsHole === hole.number ? this.gpsCenter : undefined) ?? hole.tee;
+    const aim = Math.atan2(hole.green[1]-z, hole.green[0]-x) + .25;
+    for (const yards of [100,150,200,250]) {
+      const radius = yards * .9144;
+      const points = [];
+      for (let i=0; i<256; i++) {
+        const a = aim + i * Math.PI / 128;
+        const px = x + radius*Math.cos(a), pz = z + radius*Math.sin(a);
+        points.push(new THREE.Vector3(px,this.sampleWorldY(px,pz)+1.6,pz));
+      }
+      const material = new THREE.LineBasicMaterial({
+        color: 0x36f3f5, transparent:true, opacity:.93
+      });
+      this.rings.add(new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(points), material));
+      const el = document.createElement('span');
+      el.className = 'distance-callout range-tag';
+      el.textContent = '반경 ' + yards + ' yd';
+      this.labelsLayer.appendChild(el);
+      this.ringTags.push({el,anchor:points[0],arc:points.filter((_,i) => i % 4 === 0)});
+    }
   }
 
   public setYardageVisible(v: boolean) {
     this.showYardageMarkers = v;
-    const h = this.selectedHole ? HOLES.find((x) => x.number === this.selectedHole) ?? null : null;
-    this.buildActiveHoleYardageGuide(h);
+    this.refreshHole();
   }
 
   public setOsmVisible(v: boolean) {
@@ -1174,31 +1152,51 @@ export class GolfScene {
 
   public setLabelsVisible(v: boolean) {
     this.showLabels = v;
-    this.labelsLayer.style.display = v ? 'block' : 'none';
+
   }
 
   public setMeasureMode(active: boolean) {
     this.measureMode = active;
+    this.labelsLayer.classList.toggle('measuring', active);
     this.canvas.style.cursor = active ? 'crosshair' : 'grab';
     if (!active) this.clearMeasure();
   }
 
   public clearMeasure() {
+    if (this.shotCenter) {
+      this.shotCenter = undefined;
+      this.rebuildRings();
+    }
     this.measurePoints = [];
-    this.measureGroup.clear();
+    this.clearPins();
     this.onMeasureUpdate?.(0);
   }
 
-  private rebuildMeasureVisuals() {
+  private clearPins() {
+    for (const child of this.measureGroup.children) {
+      if (child instanceof THREE.Mesh) {
+        child.geometry.dispose();
+        child.material.dispose();
+      }
+    }
     this.measureGroup.clear();
+  }
+
+  public markPin([x,z]: [number,number]) {
+    this.measurePoints = [new THREE.Vector3(x,0,z)];
+    this.rebuildMeasureVisuals();
+  }
+
+  private rebuildMeasureVisuals() {
+    this.clearPins();
     if (this.measurePoints.length === 0) return;
 
-    const pinMat = new THREE.MeshBasicMaterial({ color: 0xfbbf24 });
+
     const updatedPts = this.measurePoints.map((p) => new THREE.Vector3(p.x, this.sampleWorldY(p.x, p.z), p.z));
     this.measurePoints = updatedPts;
 
     for (const p of updatedPts) {
-      const pin = new THREE.Mesh(new THREE.SphereGeometry(4, 12, 12), pinMat);
+      const pin = new THREE.Mesh(new THREE.SphereGeometry(4, 12, 12), new THREE.MeshBasicMaterial({ color: 0xfbbf24 }));
       pin.position.set(p.x, p.y + 4, p.z);
       this.measureGroup.add(pin);
     }
@@ -1230,36 +1228,27 @@ export class GolfScene {
       this.renderer.setSize(window.innerWidth, window.innerHeight);
     });
 
+    this.controls.addEventListener('start', () => {
+      if (this.is2DMode && this.cameraAnim) {
+        this.camera.position.copy(this.cameraAnim.endPos);
+        this.controls.target.copy(this.cameraAnim.endTarget);
+      }
+      this.stopFlyover();
+      this.cameraAnim = null;
+    });
+    let gesture = false;
     this.canvas.addEventListener('pointerdown', (e) => {
+      gesture = !e.isPrimary;
       this.pointerDownPos = { x: e.clientX, y: e.clientY };
-      if (this.flyoverAnim) this.stopFlyover();
-      if (this.cameraAnim) this.cameraAnim = null;
+
     });
 
-    // Throttle raycast telemetry on pointermove (~25Hz) so mouse movement costs 0 FPS!
-    let lastMoveTime = 0;
     this.canvas.addEventListener('pointermove', (e) => {
-      const now = performance.now();
-      if (now - lastMoveTime < 45 || !this.terrainMesh) return;
-      lastMoveTime = now;
-
-      this.pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
-      this.pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
-      this.raycaster.setFromCamera(this.pointer, this.camera);
-      const hits = this.raycaster.intersectObject(this.terrainMesh, false);
-      if (hits.length > 0) {
-        const pt = hits[0].point;
-        const elev = this.sampleElevationMeters(pt.x, pt.z);
-        const u = pt.x / this.meta.widthMeters + 0.5;
-        const v = pt.z / this.meta.depthMeters + 0.5;
-        const lon = THREE.MathUtils.lerp(this.meta.minLon, this.meta.maxLon, u);
-        const lat = THREE.MathUtils.lerp(this.meta.maxLat, this.meta.minLat, v);
-        this.onTelemetry?.({ elevMeters: elev, lat, lon });
-      }
+      if (e.buttons && Math.hypot(e.clientX-this.pointerDownPos.x,e.clientY-this.pointerDownPos.y)>5) gesture=true;
     });
 
     this.canvas.addEventListener('pointerup', (e) => {
-      if (!this.measureMode || !this.terrainMesh) return;
+      if (gesture || !e.isPrimary || e.button !== 0 || !this.measureMode || !this.terrainMesh) return;
       if (Math.hypot(e.clientX - this.pointerDownPos.x, e.clientY - this.pointerDownPos.y) > 5) return;
 
       this.pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
@@ -1269,29 +1258,52 @@ export class GolfScene {
       if (hits.length === 0) return;
 
       const pt = hits[0].point;
-      if (this.measurePoints.length >= 2) this.measurePoints = [];
-      this.measurePoints.push(pt.clone());
-      this.rebuildMeasureVisuals();
-
-      if (this.measurePoints.length === 1) {
-        this.onMeasureUpdate?.(1);
-      } else if (this.measurePoints.length === 2) {
-        const [a, b] = this.measurePoints;
-        const distMeters = Math.hypot(b.x - a.x, b.z - a.z);
-        const distYards = distMeters * 1.09361;
-        const elevDiffMeters = this.sampleElevationMeters(b.x, b.z) - this.sampleElevationMeters(a.x, a.z);
-        this.onMeasureUpdate?.(2, {
-          distMeters,
-          distYards,
-          elevDiffMeters,
-          playsLikeYards: distYards + elevDiffMeters * 1.09361,
-        });
-      }
+      if (this.pickPoint?.([pt.x, pt.z])) return;
+      this.addPoint(pt);
     });
   }
 
+  public pickPoint?: (point: [number,number]) => boolean;
+
+  public fromGPS(lat:number, lon:number): [number,number] | null {
+    const m = this.meta;
+    const u = (lon - m.minLon) / (m.maxLon - m.minLon);
+    const v = (m.maxLat - lat) / (m.maxLat - m.minLat);
+    if (!(u >= 0 && u <= 1 && v >= 0 && v <= 1)) return null;
+    return [(u - .5)*m.widthMeters, (v - .5)*m.depthMeters];
+  }
+
+  public measureTo(start:[number,number], end:[number,number]) {
+    this.measurePoints = [new THREE.Vector3(start[0],0,start[1])];
+    this.addPoint(new THREE.Vector3(end[0],0,end[1]));
+  }
+
+  private addPoint(pt: THREE.Vector3) {
+    if (this.measurePoints.length >= 2) this.measurePoints = [];
+    this.measurePoints.push(pt.clone());
+    const start = this.measurePoints[0];
+    this.shotCenter = [start.x,start.z];
+    this.rebuildRings();
+    this.rebuildMeasureVisuals();
+
+    if (this.measurePoints.length === 1) {
+      this.onMeasureUpdate?.(1);
+    } else if (this.measurePoints.length === 2) {
+      const [a, b] = this.measurePoints;
+      const distMeters = Math.hypot(b.x - a.x, b.z - a.z);
+      const distYards = distMeters * 1.09361;
+      const elevDiffMeters = this.sampleElevationMeters(b.x, b.z) - this.sampleElevationMeters(a.x, a.z);
+      this.onMeasureUpdate?.(2, {
+        distMeters,
+        distYards,
+        elevDiffMeters,
+        playsLikeYards: distYards + elevDiffMeters * 1.09361,
+      });
+    }
+  }
+
   private updateLabels() {
-    if (!this.showLabels) return;
+
     const w = window.innerWidth;
     const h = window.innerHeight;
     const temp = new THREE.Vector3();
@@ -1310,7 +1322,8 @@ export class GolfScene {
         return;
       }
       el.style.display = displayMode;
-      el.style.left = `${sx}px`;
+      const labelX = el.classList.contains('pin-total') ? THREE.MathUtils.clamp(sx, 0, w-90) : sx;
+      el.style.left = `${labelX}px`;
       let top = sy;
       if (w <= 768 && el.classList.contains('hole-circle-badge')) {
         while (badges.some(([x, y]) => Math.hypot(x - sx, y - top) < 25)) top += 3;
@@ -1320,19 +1333,158 @@ export class GolfScene {
     };
 
     for (const hv of this.holeVisuals) {
-      projectEl(hv.labelEl, hv.labelAnchor);
+      if (this.showLabels && this.selectedHole === null) projectEl(hv.labelEl, hv.labelAnchor);
+      else hv.labelEl.style.display = 'none';
     }
+    const remaining: ProjectedTag[] = [];
     for (const tag of this.yardageTags) {
-      projectEl(tag.el, tag.anchor, 'block');
+      if (tag.el.classList.contains('remaining')) remaining.push(tag);
+      else if (this.ringsEnabled && !tag.el.classList.contains('pin-total')) tag.el.style.display = 'none';
+      else projectEl(tag.el, tag.anchor, 'block');
     }
-    if (this.clubhouseLabelEl) {
-      projectEl(this.clubhouseLabelEl, this.clubhouseAnchor, 'block');
+    if (!remaining.length && !this.ringTags.length) return;
+
+    // Project onto opposite sides of the fairway. Keep the leader endpoint on the terrain.
+    const sidebarOpen = w > 768 && !document.getElementById('sidebar')?.classList.contains('collapsed');
+    const left = sidebarOpen ? 330 : 8;
+    const right = w - (w > 768 && !this.is2DMode ? 148 : 8);
+    const layout = (tags:ProjectedTag[], side:number) => {
+      const visible: {el:HTMLElement, x:number, y:number}[] = [];
+      for (const tag of tags) {
+        let score = Infinity, x = 0, y = 0;
+        // Pick a visible point on the far arc as the camera turns.
+        for (const sample of tag.arc ?? [tag.anchor]) {
+          temp.copy(sample).project(this.camera);
+          const px = (1+temp.x)*w/2, py = (1-temp.y)*h/2;
+          if (Math.abs(temp.z)>1 || px<0 || px>w || py<0 || py>h-55) continue;
+          const cost = py + Math.abs(px - Math.min(right-90,w*.65)) * .65;
+          if (cost < score) { score=cost; x=px; y=py; }
+        }
+        if (score === Infinity) tag.el.style.display = 'none';
+        else visible.push({el:tag.el,x,y});
+      }
+      if (!visible.length) return;
+      visible.sort((a,b)=>a.y-b.y);
+      const xs = visible.map(p=>p.x);
+      const edge = side < 0
+        ? Math.max(left+78, Math.min(w/2-54,Math.min(...xs)-20))
+        : Math.min(right-78, Math.max(w/2+54,Math.max(...xs)+20));
+      const gap = 26;
+      const top = h > 500 ? 122 : 56;
+      const bottom = h-80;
+      const mid = visible.reduce((sum,p)=>sum+p.y,0)/visible.length;
+      let prev = top-gap;
+      for (const [i,{el,x,y}] of visible.entries()) {
+        const spread = mid + (i-(visible.length-1)/2)*gap;
+        const desired = y < mid ? Math.min(y,spread) : Math.max(y,spread);
+        const cy = Math.min(bottom-(visible.length-1-i)*gap, Math.max(prev+gap,desired));
+        prev = cy;
+        el.style.display = 'block';
+        el.style.left = edge+'px';
+        el.style.top = cy+'px';
+        el.style.setProperty('--length', Math.hypot(x-edge,y-cy)+'px');
+        el.style.setProperty('--angle', Math.atan2(y-cy,x-edge)+'rad');
+      }
+    };
+    layout(remaining,-1);
+    layout(this.ringTags,1);
+
+  }
+
+  private wind?: WindLayer;
+  private keys = new Set<string>();
+  private pad = document.createElement('div');
+  private held = new Map<number,string>();
+  private clearKeys = () => {
+    this.keys.clear();
+    this.held.clear();
+  };
+
+  private createPad() {
+    this.pad.className = 'map-pad';
+    this.pad.setAttribute('role', 'group');
+    this.pad.setAttribute('aria-label', '지도 이동');
+    for (const [key, label, icon] of [
+      ['ArrowUp','위로','↑'], ['ArrowLeft','왼쪽으로','←'],
+      ['ArrowRight','오른쪽으로','→'], ['ArrowDown','아래로','↓'],
+      ['yawLeft','좌회전','↶'], ['yawRight','우회전','↷'],
+      ['higher','위에서 보기','⤒'], ['lower','낮춰 보기','⤓']
+    ]) {
+      const button = document.createElement('button');
+      button.title = label;
+      button.dataset.action = key;
+      button.type = 'button';
+      button.textContent = icon;
+      button.setAttribute('aria-label', key.startsWith('Arrow') ? label + ' 이동' : label);
+      const step = (id:number) => {
+        this.stopFlyover();
+        this.cameraAnim = null;
+        this.held.set(id,key);
+        this.pan(.045);
+      };
+      button.onpointerdown = e => {
+        if (e.button !== 0) return;
+        button.setPointerCapture(e.pointerId);
+        step(e.pointerId);
+      };
+      button.onlostpointercapture = button.onpointerup = button.onpointercancel =
+        e => { this.held.delete(e.pointerId); };
+      button.onclick = e => {
+        if (e.detail === 0) { step(-1); this.held.delete(-1); }
+      };
+      this.pad.append(button);
     }
+    document.body.append(this.pad);
+  }
+  private previousTime = performance.now();
+  private handleArrow = (e: KeyboardEvent) => {
+    if (!['ArrowLeft','ArrowRight','ArrowUp','ArrowDown'].includes(e.key)) return;
+    if (e.type === 'keyup') {
+      this.keys.delete(e.key);
+      return;
+    }
+    if (e.altKey || e.ctrlKey || e.metaKey ||
+        (e.target instanceof HTMLElement && (e.target.isContentEditable ||
+          e.target.closest('input, textarea, select, [role="slider"]')))) return;
+    e.preventDefault();
+    this.cameraAnim = null;
+    this.stopFlyover();
+    if (!this.keys.has(e.key)) {
+      this.keys.add(e.key);
+      this.pan(.045);
+    }
+  };
+
+  private pan(dt: number) {
+    const pressed = new Set([...this.keys,...this.held.values()]);
+    const right = +pressed.has('ArrowRight') - +pressed.has('ArrowLeft');
+    const forward = +pressed.has('ArrowUp') - +pressed.has('ArrowDown');
+    const yaw = +pressed.has('yawLeft') - +pressed.has('yawRight');
+    const pitch = +pressed.has('lower') - +pressed.has('higher');
+    if ((yaw || pitch) && !this.is2DMode) {
+      const center = this.controls.target;
+      const orbit = new THREE.Spherical().setFromVector3(this.camera.position.clone().sub(center));
+      orbit.theta += yaw * dt * 1.55;
+      orbit.phi = THREE.MathUtils.clamp(orbit.phi + pitch * dt, .02, this.controls.maxPolarAngle);
+      this.camera.position.setFromSpherical(orbit).add(center);
+    }
+    const offset = new THREE.Vector3(right, 0, -forward).normalize();
+    offset.applyAxisAngle(new THREE.Vector3(0,1,0), this.controls.getAzimuthalAngle());
+    const target = this.controls.target;
+    offset.multiplyScalar(this.camera.position.distanceTo(target) * dt * 0.42);
+    const x = this.meta.widthMeters / 2, z = this.meta.depthMeters / 2;
+    offset.x = THREE.MathUtils.clamp(target.x + offset.x, -x, x) - target.x;
+    offset.z = THREE.MathUtils.clamp(target.z + offset.z, -z, z) - target.z;
+    target.add(offset);
+    this.camera.position.add(offset);
   }
 
   private animate = () => {
     this.animFrameId = requestAnimationFrame(this.animate);
     const now = performance.now();
+    const dt = Math.min(0.08, (now - this.previousTime) / 1000);
+    this.previousTime = now;
+    if (this.keys.size || this.held.size) this.pan(dt);
 
     if (this.waterMat) {
       this.waterMat.uniforms.uTime.value = now * 0.001;
@@ -1370,11 +1522,19 @@ export class GolfScene {
     }
 
     this.controls.update();
+    this.wind?.update(this.is2DMode && this.controls.getPolarAngle() < 0.05, dt, this.camera, this.controls.target, (x,z) => this.sampleWorldY(x,z));
     this.renderer.render(this.scene, this.camera);
     this.updateLabels();
   };
 
   public dispose() {
+    this.pad.remove();
+
+    this.clearRings();
+    this.wind?.dispose();
+    window.removeEventListener('keydown', this.handleArrow);
+    window.removeEventListener('keyup', this.handleArrow);
+    window.removeEventListener('blur', this.clearKeys);
     cancelAnimationFrame(this.animFrameId);
     this.renderer.dispose();
   }

@@ -31,6 +31,7 @@ const btnPlayTour = document.getElementById('btn-play-tour') as HTMLButtonElemen
 const btnViewMode = document.getElementById('btn-view-mode') as HTMLButtonElement;
 const btnMeasure = document.getElementById('btn-measure') as HTMLButtonElement;
 const btnOverview = document.getElementById('btn-overview') as HTMLButtonElement;
+const sidebarOverview = document.getElementById('sidebar-ov') as HTMLButtonElement;
 const btnSettings = document.getElementById('btn-settings') as HTMLButtonElement;
 const settingsPanel = document.getElementById('settings-panel') as HTMLElement;
 
@@ -42,8 +43,6 @@ const mDist = document.getElementById('m-dist') as HTMLElement;
 const mElev = document.getElementById('m-elev') as HTMLElement;
 const mPlays = document.getElementById('m-plays') as HTMLElement;
 
-const hudElev = document.getElementById('hud-elev') as HTMLElement;
-const hudCoords = document.getElementById('hud-coords') as HTMLElement;
 
 const sliderExag = document.getElementById('slider-exag') as HTMLInputElement;
 const valExag = document.getElementById('val-exag') as HTMLElement;
@@ -59,10 +58,6 @@ const totalBackYds = HOLES.reduce((acc, h) => acc + h.blueYds, 0);
 const totalRegYds = HOLES.reduce((acc, h) => acc + h.whiteYds, 0);
 
 const golfScene = new GolfScene(canvas, labelsLayer, {
-  onTelemetry: ({ elevMeters, lat, lon }) => {
-    hudElev.textContent = `${elevMeters.toFixed(1)} m`;
-    hudCoords.textContent = `${lat.toFixed(4)}°N, ${lon.toFixed(4)}°E`;
-  },
   onMeasureUpdate: (ptsCount, res) => {
     if (ptsCount === 0) {
       measureHint.textContent = '지형 위 시작 지점(A)을 클릭하세요.';
@@ -105,7 +100,43 @@ const golfScene = new GolfScene(canvas, labelsLayer, {
   },
 });
 
+let drag: { x:number, left:number, moved:boolean } | undefined;
+quickStrip.onpointerdown = e => {
+  if (e.button || e.pointerType === 'touch') return;
+  drag = {x:e.clientX,left:quickStrip.scrollLeft,moved:false};
+};
+quickStrip.onpointermove = e => {
+  if (!drag || !e.buttons) return;
+  const dx = e.clientX - drag.x;
+  if (!drag.moved && Math.abs(dx) < 5) return;
+  drag.moved = true;
+  quickStrip.setPointerCapture(e.pointerId);
+  quickStrip.scrollLeft = drag.left - dx;
+};
+quickStrip.onpointercancel = quickStrip.onpointerup = () => { drag = undefined; };
+function revealHole() {
+  if (selectedHoleNum === null || quickStrip.scrollWidth <= quickStrip.clientWidth) {
+    quickStrip.scrollLeft = 0;
+    return;
+  }
+  const active = quickStrip.querySelector('.active');
+  if (!active) return;
+  const box = active.getBoundingClientRect();
+  const strip = quickStrip.getBoundingClientRect();
+  const dx = box.left < strip.left ? box.left - strip.left
+    : box.right > strip.right ? box.right - strip.right : 0;
+  if (dx) quickStrip.scrollBy({left:dx,
+    behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth'});
+}
+new ResizeObserver(revealHole).observe(quickStrip);
+
 function renderQuickStrip() {
+  if (quickStrip.children.length) {
+    Array.from(quickStrip.children).forEach((b,i)=>b.classList.toggle('active',i===(selectedHoleNum ?? 0)));
+    revealHole();
+    resetRange();
+    return;
+  }
   quickStrip.innerHTML = '';
   const ovBtn = document.createElement('button');
   ovBtn.className = `qs-btn ${selectedHoleNum === null ? 'active' : ''}`;
@@ -123,6 +154,7 @@ function renderQuickStrip() {
 }
 
 function renderHoleGrid() {
+  sidebarOverview.setAttribute('aria-pressed', String(selectedHoleNum === null));
   holeGrid.innerHTML = '';
   const list = HOLES.filter((h) => {
     if (currentTab === 'out') return h.course === 'OUT';
@@ -186,7 +218,7 @@ function syncViewModeBtn() {
   btnViewMode.textContent = is2D ? '⛰ 3D 드론 뷰' : '🗺 2D 평면 뷰';
 }
 
-function selectHole(holeNum: number | null) {
+function selectHole(holeNum: number | null, automatic = false) {
   selectedHoleNum = holeNum;
   btnPlayTour.classList.remove('active');
   btnPlayTour.textContent = '▶ 전체 투어';
@@ -196,7 +228,7 @@ function selectHole(holeNum: number | null) {
   renderQuickStrip();
   const h = holeNum ? HOLES.find((x) => x.number === holeNum) ?? null : null;
   updateDetailCard(h);
-  trackEvent('select_hole', { hole: holeNum ?? 0 });
+  if (!automatic) trackEvent('select_hole', { hole: holeNum ?? 0 });
 }
 
 // Tabs
@@ -269,21 +301,108 @@ btnPlayTour.addEventListener('click', () => {
 
 // 2D / 3D Toggle
 btnViewMode.addEventListener('click', () => {
+  if (measureActive) btnMeasure.click();
+  currentTab = 'overview';
+  document.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.tab === currentTab);
+  });
   golfScene.set2DMode(!golfScene.get2DMode());
+  selectHole(null, true);
+  holeGrid.scrollTop = 0;
   syncViewModeBtn();
 });
 
 // Overview / Measure / Settings
 btnOverview.addEventListener('click', () => selectHole(null));
+sidebarOverview.addEventListener('click', () => selectHole(null));
+
+const cup = document.getElementById('cup')!;
+const pair = document.getElementById('pair')!;
+const pin = document.getElementById('pin')!;
+const gps = document.getElementById('gps')!;
+type Point = [number,number];
+let cupMode = false, placing = false, requestId = 0;
+let origin: Point | undefined;
+let accuracy = '';
+const pins = new Map<number,Point>();
+function showRange() {
+  const hole = HOLES.find(h=>h.number===selectedHoleNum);
+  if (!hole || !cupMode) return;
+  const end = pins.get(hole.number);
+  if (origin) golfScene.measureTo(origin,end ?? hole.green);
+  else if (end) golfScene.markPin(end);
+  measureHint.textContent = hole.number + 'H · ' + (end ? '지정 핀' : '그린 중앙 (홀컵 추정)') +
+    (origin ? accuracy : ' · 출발 지점을 선택하세요.');
+}
+function resetRange(useCup = selectedHoleNum !== null) {
+  requestId++;
+  placing = false;
+  origin = undefined;
+  accuracy = '';
+  cupMode = useCup;
+  cup.setAttribute('aria-pressed', String(useCup));
+  pair.setAttribute('aria-pressed', String(!useCup));
+  pin.hidden = gps.hidden = !useCup;
+  if (!measureActive) return;
+  golfScene.clearMeasure();
+  showRange();
+}
+golfScene.pickPoint = p => {
+  if (!cupMode || !selectedHoleNum) return false;
+  requestId++;
+  if (placing) {
+    pins.set(selectedHoleNum,p);
+    placing = false;
+  } else {
+    origin = p;
+    accuracy = '';
+  }
+  showRange();
+  return true;
+};
+cup.onclick = () => {
+  if (!selectedHoleNum) { measureHint.textContent = '하단에서 홀을 먼저 선택하세요.'; return; }
+  resetRange(true);
+};
+pair.onclick = () => resetRange(false);
+pin.onclick = () => {
+  requestId++;
+  placing = !placing;
+  if (placing) measureHint.textContent = '지도에서 홀컵 위치를 찍으세요. 핀 지정 재선택 시 취소';
+  else showRange();
+};
+gps.onclick = () => {
+  resetRange(true);
+  const id = requestId;
+  const fail = (msg:string) => {
+    if (id===requestId) measureHint.textContent = msg + ' · 지도에 출발 지점을 찍으세요.';
+  };
+  if (!navigator.geolocation) return fail('위치 사용 불가');
+  measureHint.textContent = '현재 위치 확인 중…';
+  navigator.geolocation.getCurrentPosition(({coords})=>{
+    if (id!==requestId) return;
+    const point = golfScene.fromGPS(coords.latitude, coords.longitude);
+    if (!point) return fail('코스 지도 범위 밖입니다');
+    origin = point;
+    accuracy = ' · GPS 정확도 약 ' + Math.ceil(coords.accuracy) + 'm';
+    showRange();
+  }, e=>fail(e.code===1?'위치 권한이 필요합니다':'위치 확인 실패'),{enableHighAccuracy:true,timeout:10000});
+};
 
 btnMeasure.addEventListener('click', () => {
   measureActive = !measureActive;
   btnMeasure.classList.toggle('active', measureActive);
   measureHud.classList.toggle('hidden', !measureActive);
   golfScene.setMeasureMode(measureActive);
+  resetRange();
+  settingsPanel.classList.add('hidden');
+  btnSettings.classList.remove('active');
 });
 
-btnMeasureClear.addEventListener('click', () => golfScene.clearMeasure());
+btnMeasureClear.addEventListener('click', () => {
+  if (cupMode && selectedHoleNum) pins.delete(selectedHoleNum);
+  resetRange(cupMode);
+});
 
 btnSettings.addEventListener('click', () => {
   const open = settingsPanel.classList.toggle('hidden');
@@ -294,6 +413,74 @@ sliderExag.addEventListener('input', () => {
   const v = parseFloat(sliderExag.value);
   valExag.textContent = `${v.toFixed(2)}x`;
   golfScene.setExaggeration(v);
+});
+
+const rings = document.querySelector<HTMLInputElement>('#chk-rings')!;
+rings.onchange = () => golfScene.setRings(rings.checked);
+const follow = document.querySelector<HTMLInputElement>('#chk-follow')!;
+const status = document.getElementById('follow-status')!;
+let watchId: number | undefined;
+let generation = 0;
+
+function routeDistance([x,z]:Point, hole:HoleInfo) {
+  let distance = Infinity;
+  for (let i=1; i<hole.waypoints.length; i++) {
+    const [ax,az] = hole.waypoints[i-1], [bx,bz] = hole.waypoints[i];
+    const dx = bx-ax, dz = bz-az;
+    const t = Math.max(0, Math.min(1, ((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz || 1)));
+    distance = Math.min(distance, Math.hypot(x-ax-t*dx,z-az-t*dz));
+  }
+  return distance;
+}
+
+function stopFollowing(message:string) {
+  generation++;
+  if (watchId !== undefined) navigator.geolocation.clearWatch(watchId);
+  watchId = undefined;
+  follow.checked = false;
+  golfScene.setGpsCenter();
+  status.textContent = message;
+}
+
+follow.onchange = () => {
+  if (!follow.checked) return stopFollowing('GPS 자동 전환 꺼짐 · 홀 선택 시 티 기준');
+  if (!navigator.geolocation) return stopFollowing('위치 기능을 지원하는 보안 연결이 필요합니다.');
+  const session = ++generation;
+  let lastHole: number | undefined;
+  status.textContent = '위치 확인 중…';
+  watchId = navigator.geolocation.watchPosition(({coords}) => {
+    if (session !== generation) return;
+    const point = golfScene.fromGPS(coords.latitude,coords.longitude);
+    if (!point || coords.accuracy > 35) {
+      golfScene.setGpsCenter();
+      status.textContent = !point ? '코스 밖 · 자동 전환 대기' : 'GPS 정확도 부족 · 자동 전환 대기';
+      return;
+    }
+    const ranked = HOLES.map(h=>({number:h.number,d:routeDistance(point,h)})).sort((a,b)=>a.d-b.d);
+    const [best,next] = ranked;
+    // Avoid switching between neighboring fairways within the GPS error radius.
+    if (best.d > 55 || next.d-best.d < Math.max(10,coords.accuracy)) {
+      golfScene.setGpsCenter();
+      status.textContent = '홀 구분이 어려워 자동 전환 대기 중';
+      return;
+    }
+    if (golfScene.isFlying() || golfScene.isAutoTourRunning()) {
+      status.textContent = '투어 중 자동 전환 대기';
+      return;
+    }
+    if (best.number !== lastHole && selectedHoleNum !== best.number) selectHole(best.number,true);
+    lastHole = best.number;
+    golfScene.setGpsCenter(point,best.number);
+    status.textContent = 'GPS ' + best.number + 'H · 정확도 약 ' + Math.ceil(coords.accuracy) + 'm';
+  }, error => {
+    if (session !== generation) return;
+    if (error.code === 1) return stopFollowing('위치 권한이 필요합니다.');
+    golfScene.setGpsCenter();
+    status.textContent = '위치 수신 대기 중';
+  }, {enableHighAccuracy:true, maximumAge:5000, timeout:15000});
+};
+window.addEventListener('pagehide', () => {
+  if (follow.checked) stopFollowing('GPS 자동 전환 꺼짐');
 });
 
 chkYardage.addEventListener('change', () => golfScene.setYardageVisible(chkYardage.checked));
@@ -309,6 +496,7 @@ golfScene
   })
   .then(() => {
     updateDetailCard(null);
+    setTimeout(()=>document.getElementById('gestures')?.remove(), 7500);
     loadingOverlay.classList.add('fade-out');
     setTimeout(() => loadingOverlay.remove(), 450);
   })

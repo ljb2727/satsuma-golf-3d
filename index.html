@@ -40,6 +40,7 @@
         </div>
 
         <div class="course-tabs">
+          <button id="sidebar-ov" title="전체 코스로 돌아가기" aria-label="전체 코스 오버뷰">OV</button>
           <button class="tab-btn active" data-tab="overview">전체</button>
           <button class="tab-btn" data-tab="out">OUT (1–9)</button>
           <button class="tab-btn" data-tab="in">IN (10–18)</button>
@@ -118,12 +119,17 @@
 
         <!-- Settings Popover -->
         <div id="settings-panel" class="glass-panel settings-panel hidden">
+          <p style="font-size:12px;line-height:1.65">드래그·방향키로 이동 · 우클릭 드래그로 회전<br>두 손가락 좌우 회전 · 상하 기울기 · 오므려 축소<br>2D 평면 뷰의 하늘색 화살표는 바람이 향하는 방향입니다.</p>
           <div class="setting-row">
-            <label for="slider-exag">지형 고도 과장 <span id="val-exag">1.15x</span></label>
-            <input id="slider-exag" type="range" min="1.0" max="2.2" step="0.05" value="1.15" />
+            <label for="slider-exag">지형 고도 과장 <span id="val-exag">1.35x</span></label>
+            <input id="slider-exag" type="range" min="1.0" max="2.2" step="0.05" value="1.35" />
           </div>
           <div class="setting-checks">
-            <label><input id="chk-yardage" type="checkbox" checked /> 홀별 거리 마커 (150/300·잔여거리)</label>
+            <label><input id="chk-wind" type="checkbox" checked /> 2D 바람 화살표 표시</label>
+            <label><input id="chk-rings" type="checkbox" checked /> 청록색 원 · 출발점 기준 반경</label>
+            <label><input id="chk-follow" type="checkbox" /> GPS 자동 홀 전환</label>
+            <small id="follow-status" role="status">홀 선택 시 티 기준 · 위치 확인 시 내 위치 기준</small>
+            <label><input id="chk-yardage" type="checkbox" checked /> 노란색 잔여 거리 · 그린까지</label>
             <label><input id="chk-labels" type="checkbox" checked /> 홀 번호 배지 표시</label>
             <label><input id="chk-osm" type="checkbox" /> OSM 카트도로 보조선 표시</label>
           </div>
@@ -135,7 +141,13 @@
             <span>📏 3D 거리 · 고도 측정</span>
             <button id="btn-measure-clear" class="mini-btn">초기화</button>
           </div>
-          <div id="measure-hint" class="measure-hint">지형 위 시작 지점(A)을 클릭하세요.</div>
+          <div class="range-actions">
+            <button class="mini-btn" id="cup">홀컵까지</button>
+            <button class="mini-btn" id="pair">두 지점</button>
+            <button class="mini-btn" id="pin">핀 지정</button>
+            <button class="mini-btn" id="gps">내 위치</button>
+          </div>
+          <div role="status" id="measure-hint" class="measure-hint">지형 위 시작 지점(A)을 클릭하세요.</div>
           <div id="measure-results" class="measure-results hidden">
             <div><span>수평 거리</span><strong id="m-dist">-</strong></div>
             <div><span>고도 차 (Δh)</span><strong id="m-elev">-</strong></div>
@@ -144,17 +156,11 @@
         </div>
       </div>
 
-      <!-- Bottom Quick-Select Hole Bar (Golfapedia style) + Telemetry -->
+      <!-- Bottom Quick-Select Hole Bar (Golfapedia style) -->
+      <div id="gestures" class="glass-panel">한 손가락 이동 · 두 손가락 좌우 회전 / 상하 기울기 · 핀치 확대</div>
       <div class="bottom-bar glass-panel">
         <div id="quick-strip" class="quick-strip"></div>
-        <div class="divider hide-sm"></div>
-        <div class="telemetry-item hide-sm">
-          <span class="t-label">표고</span>
-          <span id="hud-elev" class="t-val">-- m</span>
-        </div>
-        <div class="telemetry-item hide-md">
-          <span id="hud-coords" class="t-val">31.975°N, 130.534°E</span>
-        </div>
+
       </div>
 
       <!-- 2D Projected Labels Layer -->
