@@ -9,6 +9,7 @@ dist/
 Thumbs.db
 
 # Intermediate / debug imagery & captures (reproducible via scripts/)
+public/textures/aerial_backup.jpg
 data/hires/
 data/aerial_grid_preview.jpg
 data/course_zoom_grid.jpg

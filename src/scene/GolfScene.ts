@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CLUBHOUSE_POS, HOLES, HoleInfo } from '../data/holes';
 
 export type MapLayer = 'simulator' | 'aerial' | 'topo' | 'elevation';
@@ -90,28 +89,6 @@ interface HoleVisual {
   labelAnchor: THREE.Vector3;
 }
 
-function paintGeometryColors(geo: THREE.BufferGeometry, bottomHex: number, topHex: number): THREE.BufferGeometry {
-  const g = geo.index ? geo.toNonIndexed() : geo.clone();
-  g.computeBoundingBox();
-  const minY = g.boundingBox!.min.y;
-  const maxY = Math.max(minY + 0.01, g.boundingBox!.max.y);
-  const pos = g.attributes.position;
-  const cBot = new THREE.Color(bottomHex);
-  const cTop = new THREE.Color(topHex);
-  const cTmp = new THREE.Color();
-  const colors = new Float32Array(pos.count * 3);
-
-  for (let i = 0; i < pos.count; i++) {
-    const t = THREE.MathUtils.clamp((pos.getY(i) - minY) / (maxY - minY), 0, 1);
-    cTmp.copy(cBot).lerp(cTop, t);
-    colors[i * 3] = cTmp.r;
-    colors[i * 3 + 1] = cTmp.g;
-    colors[i * 3 + 2] = cTmp.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  return g;
-}
-
 export class GolfScene {
   private canvas: HTMLCanvasElement;
   private labelsLayer: HTMLElement;
@@ -122,7 +99,6 @@ export class GolfScene {
 
   private meta!: TerrainMeta;
   private heightData!: Float32Array;
-  private treesData!: Float32Array;
   private pondsData: PondInfo[] = [];
   private osmData!: OsmData;
   private exaggeration = 1.15;
@@ -145,12 +121,6 @@ export class GolfScene {
   private pondsGroup = new THREE.Group();
   private waterMat!: THREE.ShaderMaterial;
 
-  private treesGroup = new THREE.Group();
-  private pineInstanced?: THREE.InstancedMesh;
-  private broadleafInstanced?: THREE.InstancedMesh;
-  private pineIndices: number[] = [];
-  private broadleafIndices: number[] = [];
-
   private osmGroup = new THREE.Group();
   private holesGroup = new THREE.Group();
   private activeGuideGroup = new THREE.Group();
@@ -162,10 +132,6 @@ export class GolfScene {
   private showYardageMarkers = true;
   private clubhouseLabelEl!: HTMLDivElement;
   private clubhouseAnchor = new THREE.Vector3();
-
-  private sunLight!: THREE.DirectionalLight;
-  private hemiLight!: THREE.HemisphereLight;
-  private skyMat!: THREE.ShaderMaterial;
 
   private selectedHole: number | null = null;
   private showLabels = true;
@@ -215,14 +181,10 @@ export class GolfScene {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-
-    // Static shadow map caching: 0 per-frame shadow rendering overhead!
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
-    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.enabled = false;
 
     this.scene = new THREE.Scene();
-    this.scene.fog = new THREE.FogExp2(0x9ec0d6, 0.00019);
+    this.scene.fog = new THREE.FogExp2(0xbcd6e6, 0.00018);
 
     this.camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 2, 12000);
     this.camera.position.set(340, 520, 790);
@@ -237,9 +199,8 @@ export class GolfScene {
 
     this.setupSkyAndLights();
 
-    this.osmGroup.visible = false; // Off by default since z=18 real cart paths are razor sharp!
+    this.osmGroup.visible = false;
     this.scene.add(this.pondsGroup);
-    this.scene.add(this.treesGroup);
     this.scene.add(this.osmGroup);
     this.scene.add(this.holesGroup);
     this.scene.add(this.activeGuideGroup);
@@ -250,15 +211,14 @@ export class GolfScene {
   }
 
   private setupSkyAndLights() {
-    const skyGeo = new THREE.SphereGeometry(7500, 24, 14);
-    this.skyMat = new THREE.ShaderMaterial({
+    const skyGeo = new THREE.SphereGeometry(7500, 20, 12);
+    const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       uniforms: {
-        topColor: { value: new THREE.Color(0x1b5a94) },
-        horizonColor: { value: new THREE.Color(0xc7dfee) },
-        bottomColor: { value: new THREE.Color(0x1b2e22) },
-        sunDir: { value: new THREE.Vector3(-0.6, 0.45, 0.5).normalize() },
+        topColor: { value: new THREE.Color(0x2568a6) },
+        horizonColor: { value: new THREE.Color(0xc4dceb) },
+        bottomColor: { value: new THREE.Color(0x1a2e22) },
       },
       vertexShader: `
         varying vec3 vWorldPos;
@@ -272,60 +232,40 @@ export class GolfScene {
         uniform vec3 topColor;
         uniform vec3 horizonColor;
         uniform vec3 bottomColor;
-        uniform vec3 sunDir;
         varying vec3 vWorldPos;
         void main() {
-          vec3 dir = normalize(vWorldPos);
-          float h = dir.y;
+          float h = normalize(vWorldPos).y;
           vec3 col = h >= 0.0
-            ? mix(horizonColor, topColor, pow(h, 0.52))
-            : mix(horizonColor, bottomColor, pow(-h, 0.38));
-          float sunAmt = max(0.0, dot(dir, normalize(sunDir)));
-          col += vec3(1.0, 0.88, 0.65) * pow(sunAmt, 24.0) * 0.32;
+            ? mix(horizonColor, topColor, pow(h, 0.55))
+            : mix(horizonColor, bottomColor, pow(-h, 0.4));
           gl_FragColor = vec4(col, 1.0);
         }
       `,
     });
-    this.scene.add(new THREE.Mesh(skyGeo, this.skyMat));
+    this.scene.add(new THREE.Mesh(skyGeo, skyMat));
 
-    this.hemiLight = new THREE.HemisphereLight(0xdff2ff, 0x2b462c, 0.92);
-    this.scene.add(this.hemiLight);
-
-    this.sunLight = new THREE.DirectionalLight(0xfff4de, 2.25);
-    this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
-    this.sunLight.shadow.camera.near = 150;
-    this.sunLight.shadow.camera.far = 3600;
-    const d = 950;
-    this.sunLight.shadow.camera.left = -d;
-    this.sunLight.shadow.camera.right = d;
-    this.sunLight.shadow.camera.top = d;
-    this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0004;
-    this.sunLight.target.position.set(-180, 120, 20);
-    this.scene.add(this.sunLight);
-    this.scene.add(this.sunLight.target);
-
-    this.setSunHour(15.5);
+    // Clean, even daylight lighting with zero shadow-map overhead
+    this.scene.add(new THREE.HemisphereLight(0xeef7ff, 0x324d34, 1.15));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.55);
+    keyLight.position.set(600, 1400, 750);
+    this.scene.add(keyLight);
   }
 
   public async init(onStatus?: (msg: string) => void): Promise<TerrainMeta> {
-    onStatus?.('5m LiDAR 고도 · 워터 해저드 · 경량 3D 식생 데이터를 불러오는 중...');
-    const [metaRes, hmRes, osmRes, pondsRes, treesRes] = await Promise.all([
+    onStatus?.('5m LiDAR 고도 및 코스 데이터를 불러오는 중...');
+    const [metaRes, hmRes, osmRes, pondsRes] = await Promise.all([
       fetch('./data/terrain_meta.json'),
       fetch('./data/heightmap.bin'),
       fetch('./data/osm_features.json'),
       fetch('./data/ponds.json'),
-      fetch('./data/trees.bin'),
     ]);
 
     this.meta = await metaRes.json();
     this.heightData = new Float32Array(await hmRes.arrayBuffer());
     this.osmData = await osmRes.json();
     this.pondsData = await pondsRes.json();
-    this.treesData = new Float32Array(await treesRes.arrayBuffer());
 
-    onStatus?.('0.5m 초고해상도 4K 코스 텍스처 및 스플랫맵 로드 중...');
+    onStatus?.('0.5m 초고해상도 4K 코스 텍스처 로드 중...');
     const loader = new THREE.TextureLoader();
     const [splat, aerial, topo, elevation] = await Promise.all([
       loader.loadAsync('./textures/splat_mask.png'),
@@ -349,12 +289,10 @@ export class GolfScene {
     onStatus?.('3D 코스 지형 및 18홀 야디지 가이드 구성 중...');
     this.buildTerrain();
     this.buildPonds();
-    this.buildTrees();
     this.buildOsmFeatures();
     this.buildClubhouse();
     this.buildHoles();
 
-    this.renderer.shadowMap.needsUpdate = true;
     this.flyToOverview(false);
     this.animate();
     return this.meta;
@@ -653,103 +591,6 @@ export class GolfScene {
       mesh.position.y = this.elevToWorldY(pond.waterLevel);
       this.pondsGroup.add(mesh);
     }
-  }
-
-  // Ultra-lightweight low-poly pine (~34 triangles/tree vs 264 previously = 87% reduction per tree!)
-  private createLowPolyPineGeometry(): THREE.BufferGeometry {
-    const trunk = new THREE.CylinderGeometry(0.22, 0.42, 4.8, 5);
-    trunk.translate(0, 2.4, 0);
-    const trunkCol = paintGeometryColors(trunk, 0x3b2316, 0x633922);
-
-    const t1 = new THREE.ConeGeometry(3.0, 3.8, 7);
-    t1.translate(0, 5.4, 0);
-    const t2 = new THREE.ConeGeometry(2.4, 3.4, 7);
-    t2.translate(0, 7.5, 0);
-    const t3 = new THREE.ConeGeometry(1.7, 2.8, 7);
-    t3.translate(0, 9.4, 0);
-
-    const c1 = paintGeometryColors(t1, 0x112c19, 0x26582f);
-    const c2 = paintGeometryColors(t2, 0x15361e, 0x2f6a37);
-    const c3 = paintGeometryColors(t3, 0x1a4224, 0x3a7d41);
-
-    const merged = mergeGeometries([trunkCol, c1, c2, c3], false)!;
-    merged.computeVertexNormals();
-    return merged;
-  }
-
-  // Ultra-lightweight low-poly broadleaf (~44 triangles/tree!)
-  private createLowPolyBroadleafGeometry(): THREE.BufferGeometry {
-    const trunk = new THREE.CylinderGeometry(0.24, 0.44, 4.4, 5);
-    trunk.translate(0, 2.2, 0);
-    const trunkCol = paintGeometryColors(trunk, 0x36281e, 0x523d2e);
-
-    const cA = new THREE.IcosahedronGeometry(3.0, 0);
-    cA.scale(1.05, 0.88, 1.05);
-    cA.translate(0, 5.8, 0);
-
-    const cB = new THREE.IcosahedronGeometry(2.2, 0);
-    cB.translate(0.7, 7.5, 0.4);
-
-    const pA = paintGeometryColors(cA, 0x16381c, 0x387334);
-    const pB = paintGeometryColors(cB, 0x1d4723, 0x46893f);
-
-    const merged = mergeGeometries([trunkCol, pA, pB], false)!;
-    merged.computeVertexNormals();
-    return merged;
-  }
-
-  private buildTrees() {
-    this.treesGroup.clear();
-    this.pineIndices = [];
-    this.broadleafIndices = [];
-
-    const total = Math.floor(this.treesData.length / 5);
-    for (let i = 0; i < total; i++) {
-      if (this.treesData[i * 5 + 4] < 0.5) this.pineIndices.push(i);
-      else this.broadleafIndices.push(i);
-    }
-
-    // Fast Lambert material with vertex-color AO + baked ground shadows (0 shadow-map cost!)
-    const treeMat = new THREE.MeshLambertMaterial({
-      vertexColors: true,
-    });
-
-    const pineGeo = this.createLowPolyPineGeometry();
-    const broadGeo = this.createLowPolyBroadleafGeometry();
-
-    this.pineInstanced = new THREE.InstancedMesh(pineGeo, treeMat, this.pineIndices.length);
-    this.pineInstanced.castShadow = false;
-    this.pineInstanced.receiveShadow = false;
-
-    this.broadleafInstanced = new THREE.InstancedMesh(broadGeo, treeMat, this.broadleafIndices.length);
-    this.broadleafInstanced.castShadow = false;
-    this.broadleafInstanced.receiveShadow = false;
-
-    this.updateTreeMatrices();
-    this.treesGroup.add(this.pineInstanced, this.broadleafInstanced);
-  }
-
-  private updateTreeMatrices() {
-    const dummy = new THREE.Object3D();
-    const fillMesh = (mesh: THREE.InstancedMesh | undefined, indices: number[]) => {
-      if (!mesh) return;
-      for (let idx = 0; idx < indices.length; idx++) {
-        const base = indices[idx] * 5;
-        const x = this.treesData[base];
-        const elev = this.treesData[base + 1];
-        const z = this.treesData[base + 2];
-        const sc = this.treesData[base + 3];
-        dummy.position.set(x, this.elevToWorldY(elev) - 0.3, z);
-        dummy.rotation.set(0, (x * 13.7 + z * 29.3) % (Math.PI * 2), 0);
-        dummy.scale.set(sc, sc * (0.95 + 0.08 * this.exaggeration), sc);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(idx, dummy.matrix);
-      }
-      mesh.instanceMatrix.needsUpdate = true;
-    };
-
-    fillMesh(this.pineInstanced, this.pineIndices);
-    fillMesh(this.broadleafInstanced, this.broadleafIndices);
   }
 
   private buildOsmFeatures() {
@@ -1302,7 +1143,6 @@ export class GolfScene {
     this.exaggeration = val;
     this.updateTerrainGeometry();
     this.buildPonds();
-    this.updateTreeMatrices();
     this.buildOsmFeatures();
     this.buildClubhouse();
     this.buildHoles();
@@ -1317,45 +1157,6 @@ export class GolfScene {
       this.buildActiveHoleYardageGuide(h);
     }
     this.rebuildMeasureVisuals();
-    this.renderer.shadowMap.needsUpdate = true;
-  }
-
-  public setSunHour(hour: number) {
-    const t = THREE.MathUtils.clamp((hour - 6.0) / 12.0, 0.05, 0.95);
-    const azimuth = THREE.MathUtils.lerp(-Math.PI * 0.46, Math.PI * 0.46, t);
-    const elevation = Math.sin(t * Math.PI) * 1.02 + 0.16;
-    const dist = 1900;
-
-    const sx = Math.sin(azimuth) * Math.cos(elevation) * dist - 180;
-    const sy = Math.sin(elevation) * dist + 120;
-    const sz = Math.cos(azimuth) * Math.cos(elevation) * dist * 0.65 + 20;
-    this.sunLight.position.set(sx, sy, sz);
-
-    const sunDir = new THREE.Vector3(sx + 180, sy - 120, sz - 20).normalize();
-    this.skyMat.uniforms.sunDir.value.copy(sunDir);
-
-    const warmth = 1.0 - Math.sin(t * Math.PI);
-    this.sunLight.color.setHSL(0.1 - warmth * 0.04, 0.16 + warmth * 0.52, 0.96 - warmth * 0.1);
-    this.sunLight.intensity = 1.65 + Math.sin(t * Math.PI) * 0.85;
-
-    if (this.waterMat) {
-      this.waterMat.uniforms.uSunDir.value.copy(sunDir);
-      this.waterMat.uniforms.uSunColor.value.copy(this.sunLight.color);
-    }
-
-    const horizon = new THREE.Color().setHSL(0.56 - warmth * 0.44, 0.36 + warmth * 0.24, 0.8 - warmth * 0.14);
-    const top = new THREE.Color().setHSL(0.58, 0.64, 0.36 - warmth * 0.1);
-    this.skyMat.uniforms.horizonColor.value.copy(horizon);
-    this.skyMat.uniforms.topColor.value.copy(top);
-    (this.scene.fog as THREE.FogExp2).color.copy(horizon);
-
-    if (this.renderer) {
-      this.renderer.shadowMap.needsUpdate = true;
-    }
-  }
-
-  public setTreesVisible(v: boolean) {
-    this.treesGroup.visible = v;
   }
 
   public setYardageVisible(v: boolean) {

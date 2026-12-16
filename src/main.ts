@@ -46,9 +46,6 @@ const hudCoords = document.getElementById('hud-coords') as HTMLElement;
 
 const sliderExag = document.getElementById('slider-exag') as HTMLInputElement;
 const valExag = document.getElementById('val-exag') as HTMLElement;
-const sliderSun = document.getElementById('slider-sun') as HTMLInputElement;
-const valSun = document.getElementById('val-sun') as HTMLElement;
-const chkTrees = document.getElementById('chk-trees') as HTMLInputElement;
 const chkYardage = document.getElementById('chk-yardage') as HTMLInputElement;
 const chkOsm = document.getElementById('chk-osm') as HTMLInputElement;
 const chkLabels = document.getElementById('chk-labels') as HTMLInputElement;
@@ -291,15 +288,6 @@ sliderExag.addEventListener('input', () => {
   golfScene.setExaggeration(v);
 });
 
-sliderSun.addEventListener('input', () => {
-  const h = parseFloat(sliderSun.value);
-  const hh = Math.floor(h);
-  const mm = Math.round((h - hh) * 60);
-  valSun.textContent = `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
-  golfScene.setSunHour(h);
-});
-
-chkTrees.addEventListener('change', () => golfScene.setTreesVisible(chkTrees.checked));
 chkYardage.addEventListener('change', () => golfScene.setYardageVisible(chkYardage.checked));
 chkOsm.addEventListener('change', () => golfScene.setOsmVisible(chkOsm.checked));
 chkLabels.addEventListener('change', () => golfScene.setLabelsVisible(chkLabels.checked));
