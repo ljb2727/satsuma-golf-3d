@@ -24,7 +24,7 @@ export class Daylight {
   readonly relief = new THREE.Vector3(0.65, 0.55, 0.65);
   readonly sky = {
     showBodies: {value: false},
-    sunDir: {value: new THREE.Vector3()},
+    sunDir: {value: new THREE.Vector3(0,1,0)},
     moonDir: {value: new THREE.Vector3()},
     topColor: {value: new THREE.Color(0x2568a6)},
     horizonColor: {value: new THREE.Color(0xc4dceb)},
@@ -87,6 +87,7 @@ export class Daylight {
     const toggle = element('btn-daylight');
     const slider = element('sky-slider') as HTMLInputElement;
     const update = () => {
+      if (!this.enabled) return;
       const now = Date.now();
       const local = new Date(now + jst);
       if (this.live) slider.valueAsNumber = local.getUTCHours()*60 + local.getUTCMinutes();
@@ -113,8 +114,6 @@ export class Daylight {
       this.sky.topColor.value.set(0x07122e).lerp(new THREE.Color(0x2568a6),day);
       this.sky.horizonColor.value.set(0x283454).lerp(new THREE.Color(0xffad74),day)
         .lerp(new THREE.Color(0xc4dceb),high);
-      // The background follows local time even when course lighting is fixed.
-      if (!this.enabled) return;
       const light = sun.alt >= 0 ? sun : moon;
       this.key.position.copy(light.dir).multiplyScalar(1800);
       this.key.color.set(sun.alt >= 0 ? 0xffab64 : 0xadcaff).lerp(new THREE.Color(0xffffff), high);
@@ -131,6 +130,11 @@ export class Daylight {
       this.live = true;
       this.sky.showBodies.value = this.enabled;
       if (!this.enabled) {
+        window.clearInterval(this.timer);
+        this.sky.sunDir.value.set(0,1,0);
+        this.sky.moonDir.value.setScalar(0);
+        this.sky.topColor.value.set(0x2568a6);
+        this.sky.horizonColor.value.set(0xc4dceb);
         this.selectView('course');
         this.key.position.set(600,1400,750);
         this.key.color.set(0xffffff);
@@ -138,13 +142,13 @@ export class Daylight {
         this.ambient.intensity = 1.15;
         this.ambient.color.set(0xeef7ff);
         this.relief.set(0.65,0.55,0.65);
+      } else {
+        update();
+        this.timer = window.setInterval(() => { if (this.live) update(); }, 15000);
       }
-      update();
     };
     slider.oninput = () => { this.live = false; update(); };
     element('sky-now').onclick = () => { this.live = true; update(); };
-    update();
-    this.timer = window.setInterval(() => { if (this.live) update(); }, 15000);
   }
 
   dispose() {

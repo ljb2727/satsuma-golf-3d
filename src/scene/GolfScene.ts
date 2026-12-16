@@ -253,9 +253,7 @@ export class GolfScene {
             // A steep overview sees only the lower sky. Carry the horizon tint down
             // into that background without changing the course material or lighting.
             if (!showBodies) {
-              vec3 dusk = mix(vec3(0.08,0.045,0.105),vec3(0.76,0.25,0.085),twilight);
-              vec3 distant = mix(vec3(0.009,0.018,0.055),vec3(0.18,0.36,0.52),daylight);
-              ground = mix(distant,dusk,twilight) * (1.0 - 0.56*smoothstep(0.0,1.0,-h));
+              ground = vec3(0.18,0.36,0.52) * (1.0 - 0.56*smoothstep(0.0,1.0,-h));
             }
             col = mix(haze,topColor,smoothstep(-0.06,0.8,h));
             col = mix(col,ground,1.0-exp(-max(-h,0.0)*7.0));
