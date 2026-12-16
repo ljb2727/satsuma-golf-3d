@@ -23,6 +23,10 @@ export class WindLayer {
   private angle?: number;
   private relative = document.createElement('span');
   private phase = 0;
+  private bearing = 0;
+  get flagYaw() { return this.bearing - Math.PI / 2; } // Local +X along the wind
+  get flagPhase() { return this.phase * 3.6; }
+  get flagStrength() { return 1 - Math.exp(-this.speed / 3); }
   private drift = new THREE.Vector3();
   private flow = new THREE.Vector3();
   private reduced = matchMedia('(prefers-reduced-motion: reduce)');
@@ -128,11 +132,12 @@ export class WindLayer {
     const caption = '시점 기준 · ' + label;
     if (this.relative.textContent !== caption) this.relative.textContent = caption;
     this.pointer.style.transform = 'rotate(' + screenAngle + 'rad)';
+    this.bearing = Math.PI - this.angle - flutter;
     if (!this.mesh.visible) return;
     const d = camera.position.distanceTo(target);
     const spacing = THREE.MathUtils.clamp(d * .16, 28, 180);
     const span = spacing * 12;
-    const bearing = Math.PI - this.angle - flutter;
+    const bearing = this.bearing;
     this.flow.set(Math.sin(bearing), 0, Math.cos(bearing));
     if (!this.reduced.matches) this.drift.addScaledVector(this.flow, dt * this.speed * 4);
     const wrap = (v:number) => THREE.MathUtils.euclideanModulo(v + span/2, span) - span/2;

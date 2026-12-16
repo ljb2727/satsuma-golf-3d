@@ -91,6 +91,8 @@ const golfScene = new GolfScene(canvas, labelsLayer, {
     const h = holeNum ? HOLES.find((x) => x.number === holeNum) ?? null : null;
     updateDetailCard(h);
     if (holeNum !== null) {
+      btnFlyover.classList.add('flying');
+      btnFlyover.textContent = '⏹ 투어 중지';
       btnPlayTour.classList.add('active');
       btnPlayTour.textContent = `⏹ 투어 중 (${holeNum}H)`;
     } else {
@@ -186,8 +188,9 @@ function updateDetailCard(hole: HoleInfo | null) {
     metricBlue.textContent = `${totalBackYds.toLocaleString()} yd`;
     metricWhite.textContent = `${totalRegYds.toLocaleString()} yd`;
     metricElev.textContent = '161.3 m';
-    detailDesc.textContent =
-      'Golfapedia 기준 18홀 실측 라우팅과 0.5m 초고해상도 코스 디테일이 적용되었습니다. 홀을 클릭하면 티 기준 150·300·450yd 캐리 구간과 그린 잔여 거리(200·150·100·50yd)가 표시됩니다.';
+    detailDesc.textContent = compact.matches
+      ? '하단에서 홀을 선택하면 거리와 공략 팁을 볼 수 있습니다.'
+      : 'Golfapedia 기준 18홀 실측 라우팅과 0.5m 초고해상도 코스 디테일이 적용되었습니다. 홀을 클릭하면 티 기준 150·300·450yd 캐리 구간과 그린 잔여 거리(200·150·100·50yd)가 표시됩니다.';
     btnPrevHole.disabled = true;
     btnNextHole.disabled = false;
     btnFlyover.textContent = '✈ 1번홀 플라이오버';
@@ -222,7 +225,6 @@ function selectHole(holeNum: number | null, automatic = false) {
   selectedHoleNum = holeNum;
   btnPlayTour.classList.remove('active');
   btnPlayTour.textContent = '▶ 전체 투어';
-  if (compact.matches) btnToggleSidebar.click();
   golfScene.selectHole(holeNum);
   renderHoleGrid();
   renderQuickStrip();
@@ -256,8 +258,15 @@ btnToggleSidebar.addEventListener('click', () => {
   btnOpenSidebar.classList.remove('hidden');
 });
 const compact = matchMedia('(max-width: 768px)');
+function placeFlyoverButton() {
+  const panel = document.querySelector('.wind-panel');
+  if (compact.matches && panel) panel.append(btnFlyover);
+  else btnNextHole.before(btnFlyover);
+}
+compact.addEventListener('change', placeFlyoverButton);
 if (compact.matches) btnToggleSidebar.click();
 compact.addEventListener('change', () => {
+  if (selectedHoleNum === null) updateDetailCard(null);
   if (compact.matches) btnToggleSidebar.click();
 });
 btnOpenSidebar.addEventListener('click', () => {
@@ -280,10 +289,10 @@ btnFlyover.addEventListener('click', () => {
   }
   const targetHole = selectedHoleNum ?? 1;
   if (selectedHoleNum === null) selectHole(1);
-  syncViewModeBtn();
   btnFlyover.classList.add('flying');
   btnFlyover.textContent = '⏹ 플라이오버 중지';
   golfScene.startFlyover(targetHole);
+  syncViewModeBtn();
 });
 
 // Play Full 18-Hole Auto Tour
@@ -495,6 +504,7 @@ golfScene
     loadingStatus.textContent = msg;
   })
   .then(() => {
+    placeFlyoverButton();
     updateDetailCard(null);
     setTimeout(()=>document.getElementById('gestures')?.remove(), 7500);
     loadingOverlay.classList.add('fade-out');

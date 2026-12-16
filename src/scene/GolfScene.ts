@@ -83,7 +83,7 @@ interface HoleVisual {
   group: THREE.Group;
   overviewLine: THREE.Mesh;
   pinDot: THREE.Mesh;
-  flagGroup: THREE.Group;
+  flag: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshLambertMaterial>;
   labelEl: HTMLButtonElement;
   labelAnchor: THREE.Vector3;
 }
@@ -646,7 +646,11 @@ export class GolfScene {
 
   private buildHoles() {
     this.holesGroup.clear();
-    for (const hv of this.holeVisuals) hv.labelEl.remove();
+    for (const hv of this.holeVisuals) {
+      hv.labelEl.remove();
+      hv.flag.geometry.dispose();
+      hv.flag.material.dispose();
+    }
     this.holeVisuals = [];
 
     const pinDotMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
@@ -677,19 +681,18 @@ export class GolfScene {
       );
       pole.position.y = 8;
 
-      const flagShape = new THREE.Shape();
-      flagShape.moveTo(0, 0);
-      flagShape.lineTo(8.5, 2.6);
-      flagShape.lineTo(0, 5.2);
-      flagShape.closePath();
+      const color = hole.course === 'OUT' ? 0xef4444 : 0xf59e0b;
       const flag = new THREE.Mesh(
-        new THREE.ShapeGeometry(flagShape),
-        new THREE.MeshBasicMaterial({
-          color: hole.course === 'OUT' ? 0xef4444 : 0xf59e0b,
-          side: THREE.DoubleSide,
+        new THREE.PlaneGeometry(8.5, 5.2, 24, 4),
+        new THREE.MeshLambertMaterial({
+          color, emissive: color, emissiveIntensity: .38, side: THREE.DoubleSide
         })
       );
-      flag.position.set(0.25, 10.6, 0);
+      for (const attribute of [flag.geometry.attributes.position, flag.geometry.attributes.normal]) {
+        if (attribute instanceof THREE.BufferAttribute) attribute.setUsage(THREE.DynamicDrawUsage);
+      }
+      flag.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 10);
+      flag.position.set(0, 13.2, 0);
       flagGroup.add(pole, flag);
       flagGroup.position.set(hole.green[0], greenY, hole.green[1]);
       group.add(flagGroup);
@@ -717,7 +720,7 @@ export class GolfScene {
         group,
         overviewLine,
         pinDot,
-        flagGroup,
+        flag,
         labelEl,
         labelAnchor: new THREE.Vector3(midX, midY, midZ),
       });
@@ -992,7 +995,7 @@ export class GolfScene {
       curve: new THREE.CatmullRomCurve3([p0, p1, p2]),
       lookCurve: new THREE.CatmullRomCurve3([look0, look1, look1.clone()]),
       startTime: performance.now(),
-      duration: 6800,
+      duration: 13600,
     };
   }
 
@@ -1479,6 +1482,40 @@ export class GolfScene {
     this.camera.position.add(offset);
   }
 
+  private updateFlags(wind: WindLayer) {
+    const strength = wind.flagStrength;
+    for (const {flag, group, hole} of this.holeVisuals) {
+      if (!group.visible) continue;
+      flag.rotation.y = wind.flagYaw;
+      const geo = flag.geometry;
+      const {width, height, widthSegments: cols, heightSegments: rows} = geo.parameters;
+      const pos = geo.attributes.position;
+      const phase = wind.flagPhase + hole.number * 1.73;
+      // Integrate along the cloth so the pennant can bend without stretching.
+      let x = .26, y = 0, z = 0;
+      for (let i = 0; i <= cols; i++) {
+        const u = i / cols;
+        const wave = 8 * u - phase;
+        if (i > 0) {
+          const bend = strength * Math.sqrt(u) *
+            (.85 * Math.sin(wave) + .24 * Math.sin(1.9 * wave + phase * .32));
+          const droop = (1-strength) * (1.15 + .28*u) + strength * .17 * u * Math.cos(wave);
+          const step = width / cols;
+          x += step * Math.cos(droop) * Math.cos(bend);
+          y -= step * Math.sin(droop);
+          z += step * Math.cos(droop) * Math.sin(bend);
+        }
+        const twist = .55 * strength * u * Math.sin(wave + 1);
+        for (let row = 0; row <= rows; row++) {
+          const offset = (.5 - row / rows) * height * (1-u);
+          pos.setXYZ(row*(cols+1)+i, x, y + offset*Math.cos(twist), z + offset*Math.sin(twist));
+        }
+      }
+      pos.needsUpdate = true;
+      geo.computeVertexNormals();
+    }
+  }
+
   private animate = () => {
     this.animFrameId = requestAnimationFrame(this.animate);
     const now = performance.now();
@@ -1523,6 +1560,7 @@ export class GolfScene {
 
     this.controls.update();
     this.wind?.update(dt, this.camera, this.controls.target, this.selectedHole === null, (x,z) => this.sampleWorldY(x,z));
+    if (this.wind) this.updateFlags(this.wind);
     this.renderer.render(this.scene, this.camera);
     this.updateLabels();
   };
