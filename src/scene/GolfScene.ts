@@ -1522,7 +1522,7 @@ export class GolfScene {
     }
 
     this.controls.update();
-    this.wind?.update(this.is2DMode && this.controls.getPolarAngle() < 0.05, dt, this.camera, this.controls.target, (x,z) => this.sampleWorldY(x,z));
+    this.wind?.update(dt, this.camera, this.controls.target, this.selectedHole === null, (x,z) => this.sampleWorldY(x,z));
     this.renderer.render(this.scene, this.camera);
     this.updateLabels();
   };

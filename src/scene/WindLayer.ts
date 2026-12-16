@@ -43,8 +43,8 @@ export class WindLayer {
     this.reading.textContent = '바람 조회 중';
     this.reading.className = 'wind-reading';
     this.button.className = 'wind-toggle';
-    this.button.setAttribute('aria-label','2D 바람 화살표');
-    this.button.title = '2D 평면 뷰의 바람 화살표 켜기·끄기';
+    this.button.setAttribute('aria-label','바람 화살표');
+    this.button.title = '전체 보기에서만 바람 화살표를 표시합니다';
     this.toggle.onchange = this.syncToggle;
     this.button.onclick = () => this.toggle.click();
     this.syncToggle();
@@ -105,8 +105,8 @@ export class WindLayer {
     }
   }
 
-  update(flat: boolean, dt: number, camera: THREE.Camera, target: THREE.Vector3, ground: (x:number,z:number)=>number) {
-    this.mesh.visible = flat && this.toggle.checked && this.speed > 0;
+  update(dt: number, camera: THREE.Camera, target: THREE.Vector3, isOverview: boolean, ground: (x:number,z:number)=>number) {
+    this.mesh.visible = isOverview && this.toggle.checked && this.speed > 0;
     this.pointer.hidden = !this.speed;
     const yaw = Math.atan2(camera.matrixWorld.elements[8], camera.matrixWorld.elements[10]);
     this.north.style.transform = 'rotate(' + yaw + 'rad) translateY(-23px)';
