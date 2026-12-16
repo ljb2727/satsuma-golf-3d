@@ -111,7 +111,6 @@ export class GolfScene {
     uSimMode: { value: 1.0 },
   };
   private skirtMesh!: THREE.Mesh;
-  private backdropMesh!: THREE.Mesh;
 
   private textures: Record<'aerial' | 'topo' | 'elevation', THREE.Texture> = {} as Record<
     'aerial' | 'topo' | 'elevation',
@@ -222,10 +221,7 @@ export class GolfScene {
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
-      uniforms: {
-        ...this.daylight.sky,
-        bottomColor: { value: new THREE.Color(0x1a2e22) },
-      },
+      uniforms: this.daylight.sky,
       vertexShader: `
         varying vec3 vWorldPos;
         void main() {
@@ -239,24 +235,28 @@ export class GolfScene {
         uniform vec3 sunDir;
         uniform vec3 moonDir;
         uniform vec3 horizonColor;
-        uniform vec3 bottomColor;
+        uniform bool showBodies;
         varying vec3 vWorldPos;
         void main() {
           vec3 viewDir = normalize(vWorldPos - cameraPosition);
-          bool timedSky = length(sunDir) > 0.5;
-          float h = timedSky ? viewDir.y : normalize(vWorldPos).y;
-          vec3 col = h >= 0.0
-            ? mix(horizonColor, topColor, pow(h, 0.55))
-            : mix(horizonColor, bottomColor, pow(-h, 0.4));
+          float h = viewDir.y;
+          vec3 col;
           float sun = dot(viewDir, sunDir);
           float moon = dot(viewDir, moonDir);
-          if (timedSky) {
+          {
             float daylight = smoothstep(-0.12,0.34,sunDir.y);
             float twilight = smoothstep(-0.15,0.03,sunDir.y) * (1.0-smoothstep(0.04,0.48,sunDir.y));
             float glow = twilight * pow(max(sun,0.0),3.0);
             vec3 haze = mix(horizonColor,vec3(1.0,0.43,0.15),glow*0.65);
             vec3 ground = mix(vec3(0.004,0.009,0.022),vec3(0.025,0.079,0.048),daylight);
             ground += haze * (0.055 + glow*0.11);
+            // A steep overview sees only the lower sky. Carry the horizon tint down
+            // into that background without changing the course material or lighting.
+            if (!showBodies) {
+              vec3 dusk = mix(vec3(0.08,0.045,0.105),vec3(0.76,0.25,0.085),twilight);
+              vec3 distant = mix(vec3(0.009,0.018,0.055),vec3(0.18,0.36,0.52),daylight);
+              ground = mix(distant,dusk,twilight) * (1.0 - 0.56*smoothstep(0.0,1.0,-h));
+            }
             col = mix(haze,topColor,smoothstep(-0.06,0.8,h));
             col = mix(col,ground,1.0-exp(-max(-h,0.0)*7.0));
             // Distant ridges pick up the same atmospheric colour as the sky.
@@ -265,12 +265,12 @@ export class GolfScene {
             col = mix(col,ground,0.18*(1.0-smoothstep(ridge-0.015,ridge+0.002,h)));
             col = mix(col,ground,0.26*(1.0-smoothstep(-0.048-ridge,-0.036-ridge,h)));
           }
-          if (sunDir.y >= 0.0) {
+          if (showBodies && sunDir.y >= 0.0) {
             col += vec3(0.68,0.38,0.095) * pow(max(sun,0.0), 65.0);
             col += vec3(0.4,0.28,0.08) * pow(max(sun,0.0), 490.0);
             col = mix(col, vec3(1.0,0.99,0.87), smoothstep(0.99915,0.99925,sun));
           }
-          if (moonDir.y >= 0.0 && moon > 0.9991) {
+          if (showBodies && moonDir.y >= 0.0 && moon > 0.9991) {
             vec3 tangent = (viewDir - moonDir * moon) / 0.039;
             vec3 normal = tangent - moonDir * sqrt(max(0.0,1.0-dot(tangent,tangent)));
             float lit = smoothstep(-0.045,0.055,dot(normal,sunDir));
@@ -525,15 +525,6 @@ export class GolfScene {
     });
     this.skirtMesh = new THREE.Mesh(new THREE.BufferGeometry(), skirtMat);
     this.scene.add(this.skirtMesh);
-
-    const backGeo = new THREE.PlaneGeometry(14000, 14000, 1, 1);
-    backGeo.rotateX(-Math.PI / 2);
-    this.backdropMesh = new THREE.Mesh(
-      backGeo,
-      new THREE.MeshStandardMaterial({ color: 0x1a3020, roughness: 0.98 })
-    );
-    this.backdropMesh.position.y = -35;
-    this.scene.add(this.backdropMesh);
 
     this.updateTerrainGeometry();
   }
@@ -1659,10 +1650,8 @@ export class GolfScene {
     this.controls.update();
     this.wind?.update(dt, this.camera, this.controls.target, this.selectedHole === null, (x,z) => this.sampleWorldY(x,z));
     if (this.wind) this.updateFlags(this.wind);
-    const timedSky = this.daylight.sky.sunDir.value.lengthSq() > 0;
-    this.backdropMesh.visible = !timedSky;
     if (this.scene.fog) {
-      if (timedSky) this.scene.fog.color.copy(this.daylight.sky.horizonColor.value);
+      if (this.daylight.sky.showBodies.value) this.scene.fog.color.copy(this.daylight.sky.horizonColor.value);
       else this.scene.fog.color.set(0xbcd6e6);
     }
     const key = this.daylight.key;
@@ -1685,7 +1674,7 @@ export class GolfScene {
   };
 
   public dispose() {
-    this.daylight.key.shadow.dispose();
+    this.daylight.dispose();
     for (const tree of this.shadowTrees.children as THREE.InstancedMesh[]) {
       tree.geometry.dispose();
       (tree.material as THREE.Material).dispose();

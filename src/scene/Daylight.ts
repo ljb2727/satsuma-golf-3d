@@ -23,12 +23,14 @@ export class Daylight {
   readonly ambient = new THREE.HemisphereLight(0xeef7ff, 0x324d34, 1.15);
   readonly relief = new THREE.Vector3(0.65, 0.55, 0.65);
   readonly sky = {
+    showBodies: {value: false},
     sunDir: {value: new THREE.Vector3()},
     moonDir: {value: new THREE.Vector3()},
     topColor: {value: new THREE.Color(0x2568a6)},
     horizonColor: {value: new THREE.Color(0xc4dceb)},
   };
   private enabled = false;
+  private timer?: number;
   private live = true;
   private readonly eye = new THREE.Vector3();
   private sun?: ReturnType<typeof body>;
@@ -84,7 +86,6 @@ export class Daylight {
     }, true);
     const toggle = element('btn-daylight');
     const slider = element('sky-slider') as HTMLInputElement;
-    let timer: number | undefined;
     const update = () => {
       const now = Date.now();
       const local = new Date(now + jst);
@@ -100,7 +101,7 @@ export class Daylight {
       // Keep the horizon in view through twilight, even after the sun sets.
       (element('view-sun') as HTMLButtonElement).disabled = sun.alt < -9 * rad && this.view !== 'sun';
       (element('view-moon') as HTMLButtonElement).disabled = moon.alt < 0;
-      element('sun-flow').hidden = false;
+      element('sun-flow').hidden = !this.enabled;
       element('sun-info').textContent = '해  ' + sun.label;
       element('moon-info').textContent = '달  ' + moon.label;
       element('ray-info').textContent = sun.alt >= 0 ?
@@ -112,6 +113,8 @@ export class Daylight {
       this.sky.topColor.value.set(0x07122e).lerp(new THREE.Color(0x2568a6),day);
       this.sky.horizonColor.value.set(0x283454).lerp(new THREE.Color(0xffad74),day)
         .lerp(new THREE.Color(0xc4dceb),high);
+      // The background follows local time even when course lighting is fixed.
+      if (!this.enabled) return;
       const light = sun.alt >= 0 ? sun : moon;
       this.key.position.copy(light.dir).multiplyScalar(1800);
       this.key.color.set(sun.alt >= 0 ? 0xffab64 : 0xadcaff).lerp(new THREE.Color(0xffffff), high);
@@ -125,27 +128,28 @@ export class Daylight {
       toggle.classList.toggle('active', this.enabled);
       toggle.setAttribute('aria-pressed', String(this.enabled));
       element('daylight').classList.toggle('hidden', !this.enabled);
-      if (this.enabled) {
-        this.live = true;
-        update();
-        timer = window.setInterval(() => { if (this.live) update(); }, 15000);
-      } else {
+      this.live = true;
+      this.sky.showBodies.value = this.enabled;
+      if (!this.enabled) {
         this.selectView('course');
-        clearInterval(timer);
         this.key.position.set(600,1400,750);
         this.key.color.set(0xffffff);
         this.key.intensity = 1.55;
         this.ambient.intensity = 1.15;
         this.ambient.color.set(0xeef7ff);
         this.relief.set(0.65,0.55,0.65);
-        this.sky.sunDir.value.setScalar(0);
-        this.sky.moonDir.value.setScalar(0);
-        this.sky.topColor.value.set(0x2568a6);
-        this.sky.horizonColor.value.set(0xc4dceb);
       }
+      update();
     };
     slider.oninput = () => { this.live = false; update(); };
     element('sky-now').onclick = () => { this.live = true; update(); };
+    update();
+    this.timer = window.setInterval(() => { if (this.live) update(); }, 15000);
+  }
+
+  dispose() {
+    window.clearInterval(this.timer);
+    this.key.shadow.dispose();
   }
 
   // Angular margin beyond the frustum, including the radius of the rendered disc.
