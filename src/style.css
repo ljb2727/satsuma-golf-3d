@@ -856,11 +856,15 @@ body,
   height:8px;
   box-sizing:border-box;
   transform:translate(-50%, -50%);
-  background:#fbbf24;
-  border:1px solid white;
+  background:white;
+  border:1px solid #83104d;
   border-radius:50%;
   box-shadow:0 0 3px #000;
   pointer-events:none;
+}
+.measure-dot.target {
+  background:#ff1493;
+  border-color:white;
 }
 .measure-dot span {
   position:absolute;

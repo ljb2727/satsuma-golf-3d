@@ -1206,14 +1206,14 @@ export class GolfScene {
 
     updatedPts.forEach((anchor, index) => {
       const el = document.createElement('div');
-      el.className = 'measure-dot';
+      el.className = this.cupOnly || index === 1 ? 'measure-dot target' : 'measure-dot';
       if (index === 0) {
         const label = document.createElement('span');
         label.textContent = this.cupOnly ? '홀컵' : '출발';
         const end = updatedPts[1];
         if (end) {
           const meters = Math.hypot(end.x - anchor.x, end.z - anchor.z);
-          label.textContent += ` · ${Math.round(meters * 1.09361)} yd (${Math.round(meters)} m)`;
+          label.textContent += ` · ${Math.round(meters * 1.09361)} yd`;
         }
         el.appendChild(label);
       }
@@ -1233,7 +1233,7 @@ export class GolfScene {
         const y = this.sampleWorldY(x, z) + Math.sin(t * Math.PI) * lift;
         curvePts.push(new THREE.Vector3(x, y, z));
       }
-      const line = this.routeLine(curvePts, 0xfef08a, 2.5);
+      const line = this.routeLine(curvePts, 0xff58bd, 2.5);
       line.material.depthTest = false;
       line.material.depthWrite = false;
       line.renderOrder = 100;

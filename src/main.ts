@@ -68,7 +68,7 @@ const golfScene = new GolfScene(canvas, labelsLayer, {
     } else if (res) {
       measureHint.textContent = '다른 지점을 클릭하면 새로 측정합니다.';
       measureResults.classList.remove('hidden');
-      mDist.textContent = `${Math.round(res.distYards)} yd (${Math.round(res.distMeters)} m)`;
+      mDist.textContent = `${Math.round(res.distYards)} yd`;
       const sign = res.elevDiffMeters >= 0 ? '+' : '';
       const slopeTag = res.elevDiffMeters >= 1 ? '오르막' : res.elevDiffMeters <= -1 ? '내리막' : '평지';
       mElev.textContent = `${sign}${res.elevDiffMeters.toFixed(1)} m (${slopeTag})`;
