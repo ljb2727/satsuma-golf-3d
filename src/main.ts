@@ -536,8 +536,6 @@ golfScene
     loadingOverlay.classList.add('fade-out');
     setTimeout(() => {
       loadingOverlay.remove();
-      const firstHole = document.querySelector('.hole-circle-badge[data-hole="1"]');
-      if (selectedHoleNum === null) firstHole?.classList.add('hole-hint');
     }, 450);
   })
   .catch((err) => {

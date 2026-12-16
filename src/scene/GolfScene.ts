@@ -191,8 +191,8 @@ export class GolfScene {
 
     this.controls = new OrbitControls(this.camera, canvas);
     this.controls.mouseButtons.LEFT = THREE.MOUSE.PAN;
-    this.controls.mouseButtons.MIDDLE = THREE.MOUSE.ROTATE;
     this.controls.mouseButtons.RIGHT = THREE.MOUSE.ROTATE;
+    this.controls.mouseButtons.MIDDLE = this.controls.mouseButtons.RIGHT;
     this.controls.touches.ONE = THREE.TOUCH.PAN;
     this.controls.touches.TWO = THREE.TOUCH.DOLLY_ROTATE;
     this.controls.screenSpacePanning = false;
@@ -775,6 +775,8 @@ export class GolfScene {
       // Golfapedia-style Circular Green Hole Number Badge
       const labelEl = document.createElement('button');
       labelEl.className = 'hole-circle-badge';
+      // Hole badges are only displayed in overview mode.
+      if (hole.number === 1) labelEl.classList.add('hole-hint');
       labelEl.dataset.hole = String(hole.number);
       labelEl.textContent = String(hole.number);
       labelEl.title = `${hole.number}번 홀 (Par ${hole.par} · ${hole.blueYds} yds)`;
@@ -965,7 +967,6 @@ export class GolfScene {
     if (!keepAutoTour) this.autoTourActive = false;
     this.stopFlyover(keepAutoTour);
     this.selectedHole = holeNum;
-    if (holeNum !== null) this.labelsLayer.querySelector('.hole-hint')?.classList.remove('hole-hint');
 
     this.shotCenter = undefined;
     const h = this.refreshHole();
