@@ -1678,8 +1678,9 @@ export class GolfScene {
       key.shadow.needsUpdate = true;
       this.lastShadow = now;
     }
-    this.renderer.render(this.scene, this.daylight.cameraFor(this.camera, this.controls.target));
-    this.daylight.orient(this.controls.getAzimuthalAngle(), this.controls.getPolarAngle());
+    const viewCamera = this.daylight.cameraFor(this.camera, this.controls.target);
+    this.renderer.render(this.scene, viewCamera);
+    this.daylight.orient(viewCamera, this.controls.getAzimuthalAngle());
     this.updateLabels();
   };
 

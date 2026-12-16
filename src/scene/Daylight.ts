@@ -30,13 +30,11 @@ export class Daylight {
   };
   private enabled = false;
   private live = true;
-  private lastYaw = NaN;
+  private readonly eye = new THREE.Vector3();
   private sun?: ReturnType<typeof body>;
   private moon?: ReturnType<typeof body>;
   private view: 'course' | 'sun' | 'moon' = 'course';
   private skyCamera = new THREE.PerspectiveCamera(62, 1, 1, 12000);
-  private lastPitch = NaN;
-  private viewport = '';
 
   get sunlight() {
     return this.enabled && this.view === 'course' && !!this.sun && this.sun.alt > 0;
@@ -48,8 +46,7 @@ export class Daylight {
     for (const name of ['course','sun','moon']) {
       element('view-' + name).setAttribute('aria-pressed', String(name === view));
     }
-    element('sun-flow').hidden = !this.enabled || view !== 'course' || !this.sun || this.sun.alt < 0;
-    this.lastYaw = NaN;
+    element('sun-flow').hidden = !this.enabled;
   }
 
   cameraFor(course: THREE.PerspectiveCamera, target: THREE.Vector3) {
@@ -103,12 +100,11 @@ export class Daylight {
       // Keep the horizon in view through twilight, even after the sun sets.
       (element('view-sun') as HTMLButtonElement).disabled = sun.alt < -9 * rad && this.view !== 'sun';
       (element('view-moon') as HTMLButtonElement).disabled = moon.alt < 0;
-      element('sun-flow').hidden = this.view !== 'course' || sun.alt < 0;
+      element('sun-flow').hidden = false;
       element('sun-info').textContent = '해  ' + sun.label;
       element('moon-info').textContent = '달  ' + moon.label;
       element('ray-info').textContent = sun.alt >= 0 ?
         `햇빛은 ${compass(sun.az)}쪽에서 비칩니다` : '직사광 없음';
-      this.lastYaw = NaN;
       const day = THREE.MathUtils.smoothstep(sun.alt/rad, -6, 12);
       const high = THREE.MathUtils.smoothstep(sun.alt/rad, 0, 35);
       this.sky.sunDir.value.copy(sun.dir);
@@ -152,30 +148,46 @@ export class Daylight {
     element('sky-now').onclick = () => { this.live = true; update(); };
   }
 
-  orient(yaw: number, polar: number) {
+  // Angular margin beyond the frustum, including the radius of the rendered disc.
+  private edgeWeight(camera: THREE.PerspectiveCamera, v: THREE.Vector3, radius: number) {
+    const p = camera.projectionMatrix.elements;
+    const horizontal = Math.atan2(Math.abs(v.x), -v.z) - Math.atan(1/p[0]);
+    const vertical = Math.atan2(Math.abs(v.y), -v.z) - Math.atan(1/p[5]);
+    return THREE.MathUtils.smoothstep(Math.max(horizontal, vertical), radius, radius + 12*rad);
+  }
+
+  orient(camera: THREE.PerspectiveCamera, yaw: number) {
     if (!this.enabled || !this.sun || !this.moon) return;
-    if (this.view !== 'course') yaw = -(this.view === 'sun' ? this.sun : this.moon).az;
-    const viewport = innerWidth + '/' + innerHeight;
-    if (yaw === this.lastYaw && polar === this.lastPitch && viewport === this.viewport) return;
-    this.viewport = viewport;
-    this.lastPitch = polar;
-    this.lastYaw = yaw;
-    // Project the horizontal sunlight vector onto the tilted map.
-    const angle = yaw + this.sun.az;
-    const screen = Math.atan2(Math.cos(angle)*Math.cos(polar), -Math.sin(angle));
     const facing = element('light-facing');
+    const flow = element('sun-flow');
     facing.hidden = !this.sunlight;
-    if (!this.sunlight) return;
+    if (!this.sunlight) {
+      flow.style.opacity = '0';
+      return;
+    }
+    const angle = yaw + this.sun.az;
     const direction = ['정면 역광','오른쪽 전방 역광','오른쪽 측광','오른쪽 후방 순광',
       '뒤쪽 순광','왼쪽 후방 순광','왼쪽 측광','왼쪽 전방 역광'][Math.round(bearing(angle)/45)%8];
     const text = `${direction} · 태양 고도 ${Math.round(this.sun.alt/rad)}°`;
     if (facing.textContent !== text) facing.textContent = text;
 
-    // Anchor the light to the viewport perimeter, independent of open panels.
-    const dx = -Math.cos(screen), dy = -Math.sin(screen);
+    const moonWeight = this.moon.alt < 0 ? 1 : this.edgeWeight(camera,
+      this.eye.copy(this.moon.dir).transformDirection(camera.matrixWorldInverse), 0.041);
+    const v = this.eye.copy(this.sun.dir).transformDirection(camera.matrixWorldInverse);
+    const sunWeight = this.edgeWeight(camera, v, 0.042);
+    const opacity = Math.min(sunWeight, moonWeight) * THREE.MathUtils.smoothstep(this.sun.alt,0,3*rad);
+    flow.style.opacity = opacity.toFixed(3);
+    if (!opacity) return;
+
+    // Use the view-space ray without a perspective divide, which flips behind the camera.
+    const rear = THREE.MathUtils.smoothstep(-Math.cos(angle), 0, 0.8);
+    const dx = THREE.MathUtils.lerp(v.x, Math.sin(angle), rear);
+    const dy = THREE.MathUtils.lerp(-v.y, -Math.cos(angle), rear);
+    if (Math.hypot(dx,dy) < 1e-6) return;
+    const screen = Math.atan2(-dy,-dx);
     const cx = innerWidth/2, cy = innerHeight/2;
     const scale = Math.min(cx/Math.abs(dx), cy/Math.abs(dy));
-    element('sun-flow').style.setProperty('--beam',
+    flow.style.setProperty('--beam',
       `translate(${cx+dx*scale}px,${cy+dy*scale}px) rotate(${screen}rad)`);
   }
 }

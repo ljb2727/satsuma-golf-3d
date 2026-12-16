@@ -581,6 +581,7 @@ body,
 body.sky-facing #labels-layer, body.sky-facing .map-pad { visibility:hidden; }
 body.sky-facing #scene-canvas { pointer-events:none; }
 #sun-flow {
+  opacity:0; transition:opacity 180ms ease-out;
   position:fixed; inset:0; overflow:hidden; z-index:4; pointer-events:none;
   --rim:min(10vmin,80px);
   mask-image:
