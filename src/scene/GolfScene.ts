@@ -177,7 +177,7 @@ export class GolfScene {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.innerWidth <= 768 ? 2 : 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -194,7 +194,7 @@ export class GolfScene {
     this.controls.dampingFactor = 0.08;
     this.controls.maxPolarAngle = Math.PI * 0.488;
     this.controls.minDistance = 28;
-    this.controls.maxDistance = 2400;
+    this.controls.maxDistance = 5200;
     this.controls.target.set(-180, 140, 25);
 
     this.setupSkyAndLights();
@@ -948,7 +948,7 @@ export class GolfScene {
       const midY = this.sampleWorldY(midX, midZ);
       const span = Math.hypot(h.green[0] - h.tee[0], h.green[1] - h.tee[1]);
       this.startCameraAnim(
-        new THREE.Vector3(midX, midY + Math.max(360, span * 1.25), midZ + 2),
+        new THREE.Vector3(midX, midY + Math.max(360, span * 1.55 / Math.min(1, this.camera.aspect)), midZ + 2),
         new THREE.Vector3(midX, midY, midZ),
         850
       );
@@ -1062,7 +1062,7 @@ export class GolfScene {
           })()
         : 35;
       const cy = this.sampleWorldY(cx, cz);
-      const height = this.selectedHole ? 520 : 1420;
+      const height = (this.selectedHole ? 830 : 1580) / Math.min(1, this.camera.aspect);
       this.startCameraAnim(
         new THREE.Vector3(cx, cy + height, cz + 2),
         new THREE.Vector3(cx, cy, cz),
@@ -1084,7 +1084,7 @@ export class GolfScene {
   public flyToOverview(animate = true) {
     this.stopFlyover();
     if (this.is2DMode) {
-      const endPos = new THREE.Vector3(-185, 1560, 37);
+      const endPos = new THREE.Vector3(-185, 140 + 1580 / Math.min(1, this.camera.aspect), 37);
       const endTarget = new THREE.Vector3(-185, 140, 35);
       if (animate) this.startCameraAnim(endPos, endTarget, 950);
       else {
@@ -1097,6 +1097,9 @@ export class GolfScene {
 
     const endPos = new THREE.Vector3(-40, 780, 860);
     const endTarget = new THREE.Vector3(-235, 135, 25);
+    if (this.camera.aspect < 1) endPos.set(-235, 1100, 460);
+    const fit = Math.max(1, 1.5 / this.camera.aspect);
+    endPos.sub(endTarget).multiplyScalar(fit).add(endTarget);
     if (animate) {
       this.startCameraAnim(endPos, endTarget, 1050);
     } else {
@@ -1293,6 +1296,7 @@ export class GolfScene {
     const h = window.innerHeight;
     const temp = new THREE.Vector3();
 
+    const badges: [number, number][] = [];
     const projectEl = (el: HTMLElement, anchor: THREE.Vector3, displayMode = 'flex') => {
       temp.copy(anchor).project(this.camera);
       if (temp.z > 1) {
@@ -1307,7 +1311,12 @@ export class GolfScene {
       }
       el.style.display = displayMode;
       el.style.left = `${sx}px`;
-      el.style.top = `${sy}px`;
+      let top = sy;
+      if (w <= 768 && el.classList.contains('hole-circle-badge')) {
+        while (badges.some(([x, y]) => Math.hypot(x - sx, y - top) < 25)) top += 3;
+        badges.push([sx, top]);
+      }
+      el.style.top = `${top}px`;
     };
 
     for (const hv of this.holeVisuals) {

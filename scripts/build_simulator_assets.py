@@ -1,11 +1,12 @@
 import json
+import re
 import math
 import os
 import cv2
 import numpy as np
 from PIL import Image
 
-BASE_DIR = r"f:\3d_course"
+BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW_DIR = os.path.join(BASE_DIR, "data", "hires")
 PUB_TEX = os.path.join(BASE_DIR, "public", "textures")
 PUB_DATA = os.path.join(BASE_DIR, "public", "data")
@@ -57,127 +58,18 @@ def px_to_xz(px, py):
 
 
 # -------------------------------------------------------------------------
-# 1:1 EXACT COURSE GEOMETRY MEASURED FROM z=18 (0.5m/px) 50m GRID ORTHOPHOTO
-# Each entry:
-#   num: Hole 1..18
-#   tees: list of [x, z] along stacked rectangular tee boxes (back tee first)
-#   fairway: list of [x, z, half_width_m] tracing the exact curved mowing cut!
-#   green: (gx, gz, rx_m, rz_m, angle_deg) matching the exact oval putting green!
-# -------------------------------------------------------------------------
-COURSE_GEOM = [
-    {
-        "num": 1,
-        "tees": [[335, 22], [312, 22], [288, 22], [265, 22]],
-        "fairway": [[228, 38, 17], [168, 58, 24], [102, 66, 26], [38, 54, 24], [-18, 22, 20], [-52, -4, 16]],
-        "green": (-75, -24, 16, 18, -20),
-    },
-    {
-        "num": 2,
-        "tees": [[-56, -72], [-78, -72], [-102, -72], [-124, -72]],
-        "fairway": [[-162, -86, 17], [-225, -108, 23], [-292, -130, 23], [-358, -144, 21], [-428, -172, 17], [-492, -202, 16]],
-        "green": (-532, -218, 17, 19, 15),
-    },
-    {
-        "num": 3,
-        "tees": [[-472, -252], [-456, -245]],
-        "fairway": [[-422, -212, 16], [-372, -182, 22], [-312, -162, 23], [-250, -156, 20], [-196, -153, 16]],
-        "green": (-158, -150, 16, 18, 10),
-    },
-    {
-        "num": 4,
-        "tees": [[-85, -242], [-62, -242], [-38, -242], [-86, -184], [-62, -182]],
-        "fairway": [[5, -238, 18], [68, -238, 24], [128, -235, 23], [172, -220, 19]],
-        "green": (205, -198, 16, 17, 30),
-    },
-    {
-        "num": 5,
-        "tees": [[180, -164], [155, -162], [132, -162], [106, -162]],
-        "fairway": [[65, -160, 14], [18, -158, 14], [-4, -158, 13]],
-        "green": (-28, -158, 19, 15, 0),
-    },
-    {
-        "num": 6,
-        "tees": [[-45, -278], [-68, -278], [-92, -278], [-114, -278]],
-        "fairway": [[-156, -268, 16], [-215, -252, 22], [-278, -242, 23], [-335, -258, 20], [-388, -278, 17]],
-        "green": (-426, -290, 18, 16, -20),
-    },
-    {
-        "num": 7,
-        "tees": [[-512, -292], [-526, -280], [-542, -266]],
-        "fairway": [[-592, -240, 13], [-606, -233, 13]],
-        "green": (-624, -225, 18, 16, -35),
-    },
-    {
-        "num": 8,
-        "tees": [[-692, -135], [-670, -128], [-648, -122], [-626, -116]],
-        "fairway": [[-582, -114, 18], [-512, -92, 25], [-440, -68, 27], [-365, -38, 27], [-290, -4, 26], [-220, 32, 23], [-168, 58, 18]],
-        "green": (-132, 74, 15, 18, -28),
-    },
-    {
-        "num": 9,
-        "tees": [[-92, 148], [-72, 148], [-52, 148], [-32, 148]],
-        "fairway": [[26, 145, 17], [95, 142, 23], [168, 134, 24], [238, 124, 22], [308, 122, 17]],
-        "green": (356, 124, 15, 20, 10),
-    },
-    {
-        "num": 10,
-        "tees": [[378, 285], [354, 286], [330, 286]],
-        "fairway": [[275, 286, 18], [205, 286, 22], [132, 286, 23], [55, 286, 22], [-18, 288, 20], [-66, 293, 16]],
-        "green": (-104, 298, 18, 16, 0),
-    },
-    {
-        "num": 11,
-        "tees": [[-185, 288], [-206, 290], [-226, 292]],
-        "fairway": [[-268, 300, 17], [-332, 310, 22], [-398, 322, 23], [-458, 332, 20], [-502, 339, 16]],
-        "green": (-536, 344, 17, 15, 0),
-    },
-    {
-        "num": 12,
-        "tees": [[-622, 285], [-632, 268], [-642, 252]],
-        "fairway": [[-668, 228, 17], [-708, 192, 22], [-746, 155, 22], [-780, 122, 17]],
-        "green": (-808, 95, 16, 18, -35),
-    },
-    {
-        "num": 13,
-        "tees": [[-736, 78], [-734, 58], [-732, 38], [-730, 18]],
-        "fairway": [[-714, -18, 13], [-704, -38, 13]],
-        "green": (-695, -64, 15, 18, 15),
-    },
-    {
-        "num": 14,
-        "tees": [[-712, -122], [-692, -110]],
-        "fairway": [[-652, -80, 16], [-592, -46, 22], [-525, -8, 24], [-472, 24, 21], [-436, 42, 17]],
-        "green": (-406, 52, 15, 18, 0),
-    },
-    {
-        "num": 15,
-        "tees": [[-305, 62], [-322, 72], [-338, 82]],
-        "fairway": [[-382, 108, 17], [-435, 132, 22], [-485, 145, 22], [-526, 142, 18]],
-        "green": (-558, 136, 17, 16, -15),
-    },
-    {
-        "num": 16,
-        "tees": [[-660, 118], [-652, 134], [-644, 150], [-636, 165]],
-        "fairway": [[-590, 218, 13], [-574, 236, 13]],
-        "green": (-556, 256, 15, 18, -25),
-    },
-    {
-        "num": 17,
-        "tees": [[-505, 232], [-485, 232], [-466, 232], [-448, 232]],
-        "fairway": [[-395, 232, 17], [-332, 228, 22], [-272, 222, 22], [-232, 198, 19], [-204, 172, 16]],
-        "green": (-184, 152, 15, 18, 25),
-    },
-    {
-        "num": 18,
-        "tees": [[-145, 202], [-122, 206]],
-        "fairway": [[-72, 218, 17], [0, 222, 22], [75, 218, 24], [152, 210, 24], [228, 198, 22], [298, 185, 18]],
-        "green": (346, 180, 16, 19, 10),
-    },
-]
-
-PRACTICE_GREENS = [
-    (368, 72, 14, 20, 10),
-]
+# Read the same metre coordinates as the viewer. Radii are approximate.
+with open(os.path.join(BASE_DIR, "src", "data", "holes.ts"), encoding="utf8") as source:
+    routes = re.findall(r"^    waypoints: (.+),$", source.read(), re.M)
+if len(routes) != 18:
+    raise ValueError("Expected 18 hole routes in holes.ts")
+COURSE_GEOM = []
+for num, route in enumerate(routes, 1):
+    points = json.loads(route)
+    fairway = [[x, z, 15 if i in (1, len(points)-2) else 22]
+               for i, (x, z) in enumerate(points[1:-1], 1)]
+    COURSE_GEOM.append(dict(num=num, tees=points[:1], fairway=fairway,
+                            green=(*points[-1], 17, 16, 0)))
 
 # Build course corridor masks from full curved hole centerlines
 corridor_wide = np.zeros((H, W), dtype=np.uint8)
@@ -275,7 +167,7 @@ valid_turf = ((tree_canopy == 0) & (bunker_mask == 0) & (water_mask == 0)).astyp
 
 # 4. EXACT PUTTING GREENS (18 Hole Greens + 2 Clubhouse Practice Greens)
 green_mask = np.zeros((H, W), dtype=np.uint8)
-all_greens = [h["green"] for h in COURSE_GEOM] + PRACTICE_GREENS
+all_greens = [h["green"] for h in COURSE_GEOM] + [(368, 72, 14, 20, 10)]
 for (gx, gz, rx, rz, ang) in all_greens:
     px, py = xz_to_px(gx, gz)
     temp = np.zeros((H, W), dtype=np.uint8)

@@ -1,4 +1,5 @@
 import './style.css';
+import { trackEvent } from './firebase';
 import { HOLES, HoleInfo } from './data/holes';
 import { GolfScene, MapLayer } from './scene/GolfScene';
 
@@ -189,11 +190,13 @@ function selectHole(holeNum: number | null) {
   selectedHoleNum = holeNum;
   btnPlayTour.classList.remove('active');
   btnPlayTour.textContent = '▶ 전체 투어';
+  if (compact.matches) btnToggleSidebar.click();
   golfScene.selectHole(holeNum);
   renderHoleGrid();
   renderQuickStrip();
   const h = holeNum ? HOLES.find((x) => x.number === holeNum) ?? null : null;
   updateDetailCard(h);
+  trackEvent('select_hole', { hole: holeNum ?? 0 });
 }
 
 // Tabs
@@ -219,6 +222,11 @@ document.querySelectorAll<HTMLButtonElement>('.layer-btn').forEach((btn) => {
 btnToggleSidebar.addEventListener('click', () => {
   sidebar.classList.add('collapsed');
   btnOpenSidebar.classList.remove('hidden');
+});
+const compact = matchMedia('(max-width: 768px)');
+if (compact.matches) btnToggleSidebar.click();
+compact.addEventListener('change', () => {
+  if (compact.matches) btnToggleSidebar.click();
 });
 btnOpenSidebar.addEventListener('click', () => {
   sidebar.classList.remove('collapsed');

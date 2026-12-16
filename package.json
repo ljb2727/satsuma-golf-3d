@@ -9,6 +9,7 @@
     "preview": "vite preview --port 5173"
   },
   "dependencies": {
+    "firebase": "^13.5.1",
     "satsuma-golf-3d-guide": "file:",
     "three": "^0.170.0"
   },
