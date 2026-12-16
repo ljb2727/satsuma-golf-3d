@@ -69,7 +69,7 @@ for num, route in enumerate(routes, 1):
     fairway = [[x, z, 15 if i in (1, len(points)-2) else 22]
                for i, (x, z) in enumerate(points[1:-1], 1)]
     COURSE_GEOM.append(dict(num=num, tees=points[:1], fairway=fairway,
-                            green=(*points[-1], 17, 16, 0)))
+                            green=points[-1]))
 
 # Build course corridor masks from full curved hole centerlines
 corridor_wide = np.zeros((H, W), dtype=np.uint8)
@@ -78,12 +78,14 @@ for h in COURSE_GEOM:
     chain = [h["tees"][0]] + [[p[0], p[1]] for p in h["fairway"]] + [[h["green"][0], h["green"][1]]]
     p_px = [xz_to_px(p[0], p[1]) for p in chain]
     for i in range(len(p_px) - 1):
-        cv2.line(corridor_wide, p_px[i], p_px[i + 1], 255, thickness=185)
+        cv2.line(corridor_wide, p_px[i], p_px[i + 1], 255, thickness=120)
         cv2.line(corridor_tree_band, p_px[i], p_px[i + 1], 255, thickness=110)
 
 excl_zone = np.zeros((H, W), dtype=np.uint8)
-cv2.circle(excl_zone, xz_to_px(452, 160), 102, 255, -1)
-cv2.circle(excl_zone, xz_to_px(395, 10), 65, 255, -1)
+# Clubhouse, courts, parking and practice turf. Follow the path east of 9 and 18.
+club = [(260,-150),(570,-150),(570,290),(380,290),(380,155),
+        (330,140),(359,102),(316,61),(326,22),(260,15)]
+cv2.fillPoly(excl_zone, [np.int32([xz_to_px(*pt) for pt in club])], 255)
 cv2.circle(excl_zone, xz_to_px(-140, 380), 55, 255, -1)
 
 playable_zone = cv2.bitwise_and(corridor_wide, cv2.bitwise_not(excl_zone))
@@ -165,20 +167,37 @@ tree_canopy = cv2.morphologyEx(tree_canopy, cv2.MORPH_OPEN, cv2.getStructuringEl
 
 valid_turf = ((tree_canopy == 0) & (bunker_mask == 0) & (water_mask == 0)).astype(np.uint8) * 255
 
-# 4. EXACT PUTTING GREENS (18 Hole Greens + 2 Clubhouse Practice Greens)
+# 4. Inner fringe traces on the 4096x3072 aerial, holes 1..18.
+# Each row gives the absolute crop centre and local coordinates in a 160x180 crop.
+traces = [
+ (1884,1546, [49,86,54,71,69,62,85,64,103,78,115,99,111,111,100,115,67,112,55,105]),
+ (1058,1126, [47,78,56,65,75,60,98,69,113,88,113,104,104,114,85,115,54,107,46,97]),
+ (1740,1250, [56,67,70,54,92,55,104,67,100,94,89,118,76,121,62,113,55,91]),
+ (2454,1160, [52,98,66,75,84,64,105,65,114,79,114,105,106,125,93,129,75,120,56,113]),
+ (1994,1240, [44,77,58,65,89,65,107,74,111,92,103,104,86,109,54,108,43,101]),
+ (1218,972, [49,91,57,74,76,66,93,69,110,84,117,101,110,112,92,115,63,111,52,104]),
+ (822,1100, [49,86,61,73,93,62,110,68,115,85,103,107,87,121,71,119,51,103]),
+ (1846,1706, [48,80,59,66,76,64,109,77,117,88,112,104,94,115,66,112,53,101]),
+ (2614,1762, [54,83,77,56,95,50,109,58,120,97,114,109,100,113,65,101,54,94]),
+ (1870,2134, [39,77,51,65,73,62,100,67,111,80,106,103,96,113,55,111,41,101]),
+ (1044,2228, [59,81,73,68,94,66,109,75,114,91,108,108,94,115,72,112,60,99]),
+ (464,1748, [45,79,54,70,71,70,104,78,114,88,112,105,103,113,64,110,49,101]),
+ (680,1402, [51,80,60,66,76,66,104,80,109,94,101,106,70,120,59,117,52,99]),
+ (1252,1642, [49,80,58,71,93,70,111,78,115,96,106,110,60,106,49,98]),
+ (908,1822, [49,79,62,66,83,64,101,73,111,89,105,104,84,121,70,121,58,109]),
+ (960,2068, [48,83,57,68,73,67,106,78,115,91,105,102,64,117,51,111]),
+ (1690,1850, [52,102,70,74,89,62,104,65,112,80,108,98,80,117,60,121,51,114]),
+ (2718,1902, [56,74,67,61,88,60,101,72,104,101,99,124,86,132,63,128,55,117]),
+]
 green_mask = np.zeros((H, W), dtype=np.uint8)
-all_greens = [h["green"] for h in COURSE_GEOM] + [(368, 72, 14, 20, 10)]
-for (gx, gz, rx, rz, ang) in all_greens:
-    px, py = xz_to_px(gx, gz)
-    temp = np.zeros((H, W), dtype=np.uint8)
-    cv2.ellipse(temp, (px, py), (int(round(rx)), int(round(rz))), ang, 0, 360, 255, -1)
-    # Snap strictly away from adjacent sand bunkers and trees!
-    bunker_buf = cv2.dilate(bunker_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
-    g_patch = cv2.bitwise_and(temp, cv2.bitwise_and(valid_turf, cv2.bitwise_not(bunker_buf)))
-    green_mask = cv2.bitwise_or(green_mask, g_patch)
-
+for cx, cy, coords in traces:
+    outline = np.array(coords).reshape(-1, 2) + [cx-80, cy-90]
+    # Half-pixel precision in the 2k mask.
+    cv2.fillPoly(green_mask, [outline.astype(np.int32)], 255, shift=1)
 green_mask = cv2.GaussianBlur(green_mask, (5, 5), 0)
 _, green_mask = cv2.threshold(green_mask, 120, 255, cv2.THRESH_BINARY)
+collar_zone = cv2.dilate(green_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+bunker_mask[collar_zone > 0] = 0
 
 # 5. EXACT STACKED TEE PADS
 tee_mask = np.zeros((H, W), dtype=np.uint8)
@@ -215,7 +234,7 @@ open_turf = cv2.morphologyEx(open_turf, cv2.MORPH_CLOSE, cv2.getStructuringEleme
 # Snap fairway envelope to actual z=18 turf, keeping clear of bunkers, trees, water, and green collars!
 bunker_margin = cv2.dilate(bunker_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
 tree_margin = cv2.dilate(tree_canopy, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)))
-collar_zone = cv2.dilate(green_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (9, 9)))
+
 
 fairway_snapped = (
     (fairway_envelope > 0)
@@ -377,12 +396,20 @@ alpha_ch = np.where(
 cart_s = cv2.GaussianBlur(cartpath_mask.astype(np.float32) / 255.0, (3, 3), 0)
 alpha_ch = alpha_ch * (1.0 - cart_s) + 0.96 * cart_s
 
+# The cart layer must never re-enable areas outside the playing corridor.
+alpha_ch[collar_zone > 0] = 0.66
+alpha_ch[playable_zone == 0] = 0.08
 splat_rgba = np.stack([
     np.clip(fairway_s * 255, 0, 255),
     np.clip(green_s * 255, 0, 255),
     np.clip(bunker_s * 255, 0, 255),
     np.clip(alpha_ch * 255, 0, 255),
 ], axis=-1).astype(np.uint8)
+splat_rgba[playable_zone == 0, :3] = 0
+count, labels = cv2.connectedComponents((splat_rgba[:, :, 1] > 184).astype(np.uint8))
+ids = {labels[y, x] for x, y in (xz_to_px(*h["green"]) for h in COURSE_GEOM)}
+if count != 19 or ids != set(range(1, 19)):
+    raise ValueError("Each regulation hole must have a distinct visible green")
 Image.fromarray(splat_rgba, mode="RGBA").save(os.path.join(PUB_TEX, "splat_mask.png"), optimize=True)
 
 # Export verification overlay on real z=18 photo!

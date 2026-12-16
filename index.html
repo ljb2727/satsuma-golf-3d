@@ -18,6 +18,7 @@
   <body>
     <div id="app">
       <canvas id="scene-canvas"></canvas>
+      <div id="sun-flow" hidden aria-hidden="true"></div>
 
       <!-- Loading Overlay -->
       <div id="loading-overlay">
@@ -74,7 +75,7 @@
           </div>
 
           <p id="detail-desc" class="hole-desc">
-            홀을 선택하면 티 기준 구간별 캐리 거리(150·300·450yd)와 그린까지 남은 거리(200·150·100·50yd)가 페어웨이 위에 표시됩니다.
+            사츠마 골프 &amp; 온천 리조트는 숲과 연못을 따라 펼쳐지는 18홀 파72 코스입니다.
           </p>
 
           <div class="detail-actions">
@@ -109,6 +110,7 @@
           <button id="btn-measure" class="tool-btn" title="지형 위 두 지점을 클릭해 거리와 고도 차 측정">
             📏 거리 측정
           </button>
+          <button id="btn-daylight" class="tool-btn" aria-pressed="false" aria-controls="daylight">해·달</button>
           <button id="btn-overview" class="tool-btn" title="전체 코스 뷰로 복귀">
             OV 전체
           </button>
@@ -116,6 +118,23 @@
             ⚙
           </button>
         </div>
+
+        <section id="daylight" class="glass-panel hidden" aria-label="해와 달 위치">
+          <div class="sky-clock">
+            <strong id="sky-time"></strong>
+            <button class="mini-btn" id="sky-now">현재</button>
+          </div>
+          <input id="sky-slider" type="range" min="0" max="1439" aria-label="골프장 현지 시각">
+          <div class="sky-info">
+            <div><div id="sun-info"></div><div id="moon-info"></div><div id="ray-info"></div></div>
+          </div>
+          <div id="light-facing" hidden></div>
+          <div class="sky-views">
+            <button class="mini-btn" id="view-course" aria-pressed="true">코스 보기</button>
+            <button class="mini-btn" id="view-sun" aria-pressed="false">해 보기</button>
+            <button class="mini-btn" id="view-moon" aria-pressed="false">달 보기</button>
+          </div>
+        </section>
 
         <!-- Settings Popover -->
         <div id="settings-panel" class="glass-panel settings-panel hidden">

@@ -568,6 +568,43 @@ body,
   font-weight: 700;
 }
 
+#daylight { width:276px; padding:10px 14px; font-size:12px; font-variant-numeric:tabular-nums; }
+.sky-clock,.sky-info { display:flex; align-items:center; justify-content:space-between; }
+#sky-slider { width:100%; margin:9px 0; accent-color:#ffb04b; cursor:pointer; }
+.sky-info { line-height:1.7; }
+.sky-info > div { width:100%; }
+#ray-info { color:#ffbf56; }
+.sky-views { display:flex; gap:5px; margin-top:9px; }
+.sky-views button { flex:1; white-space:nowrap; padding:5px 2px; }
+.sky-views [aria-pressed=true] { background:#ffcd72; color:#332509; }
+.sky-views :disabled { opacity:.42; cursor:default; }
+body.sky-facing #labels-layer, body.sky-facing .map-pad { visibility:hidden; }
+body.sky-facing #scene-canvas { pointer-events:none; }
+#sun-flow {
+  position:fixed; inset:0; overflow:hidden; z-index:4; pointer-events:none;
+  --rim:min(10vmin,80px);
+  mask-image:
+    linear-gradient(to right,black,transparent var(--rim),transparent calc(100% - var(--rim)),black),
+    linear-gradient(to bottom,black,transparent var(--rim),transparent calc(100% - var(--rim)),black);
+}
+#sun-flow::before {
+  content:""; position:absolute; left:-130px; top:-280px;
+  transform-origin:130px 280px;
+  transform:var(--beam);
+  width:min(100vw + 130px,840px); height:560px;
+  background:
+    radial-gradient(ellipse 195px 145px at 130px 50%,#fffbd9ed, #ffcc67a1 24%, transparent 90%),
+    conic-gradient(from 54deg at 50px 50%,transparent,#ffda774d 13deg,transparent 17deg,
+      #fff1b570 23deg,transparent 27deg,#ffdb8366 32deg,#fff8cd99 34deg,
+      transparent 37deg,#ffe49d63 42deg,transparent 46deg,#ffdd864d 55deg,transparent 64deg);
+  mask-image:radial-gradient(ellipse 85% 47% at 130px 50%,black 5%,transparent 98%);
+  filter:blur(3px);
+}
+#light-facing { margin-top:7px; padding:5px; background:#ffbe5121; border-radius:6px; text-align:center; color:#ffe0a1; font-weight:700; }
+@media (max-width:768px) {
+  .top-right-controls:has(#btn-daylight.active) { max-height:calc(100dvh - 110px); overflow-y:auto; pointer-events:auto; }
+  .top-right-controls > * { flex-shrink:0; }
+}
 .settings-panel {
   width: 260px;
   padding: 13px;

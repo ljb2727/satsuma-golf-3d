@@ -188,9 +188,7 @@ function updateDetailCard(hole: HoleInfo | null) {
     metricBlue.textContent = `${totalBackYds.toLocaleString()} yd`;
     metricWhite.textContent = `${totalRegYds.toLocaleString()} yd`;
     metricElev.textContent = '161.3 m';
-    detailDesc.textContent = compact.matches
-      ? '하단에서 홀을 선택하면 거리와 공략 팁을 볼 수 있습니다.'
-      : 'Golfapedia 기준 18홀 실측 라우팅과 0.5m 초고해상도 코스 디테일이 적용되었습니다. 홀을 클릭하면 티 기준 150·300·450yd 캐리 구간과 그린 잔여 거리(200·150·100·50yd)가 표시됩니다.';
+    detailDesc.textContent = '사츠마 골프 & 온천 리조트는 숲과 연못을 따라 펼쳐지는 18홀 파72 코스입니다.';
     btnPrevHole.disabled = true;
     btnNextHole.disabled = false;
     btnFlyover.textContent = '✈ 1번홀 플라이오버';

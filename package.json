@@ -9,8 +9,10 @@
     "preview": "vite preview --port 5173"
   },
   "dependencies": {
+    "@types/suncalc": "^1.9.2",
     "firebase": "^13.5.1",
     "satsuma-golf-3d-guide": "file:",
+    "suncalc": "^1.9.0",
     "three": "^0.170.0"
   },
   "devDependencies": {

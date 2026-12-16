@@ -3,6 +3,7 @@ import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import * as THREE from 'three';
 import { WindLayer } from './WindLayer';
+import { Daylight } from './Daylight';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { HOLES, HoleInfo } from '../data/holes';
 
@@ -180,7 +181,8 @@ export class GolfScene {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-    this.renderer.shadowMap.enabled = false;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     this.scene = new THREE.Scene();
     this.scene.fog = new THREE.FogExp2(0xbcd6e6, 0.00018);
@@ -213,14 +215,15 @@ export class GolfScene {
     this.bindEvents();
   }
 
+  private daylight = new Daylight();
+
   private setupSkyAndLights() {
     const skyGeo = new THREE.SphereGeometry(7500, 20, 12);
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
       uniforms: {
-        topColor: { value: new THREE.Color(0x2568a6) },
-        horizonColor: { value: new THREE.Color(0xc4dceb) },
+        ...this.daylight.sky,
         bottomColor: { value: new THREE.Color(0x1a2e22) },
       },
       vertexShader: `
@@ -233,25 +236,54 @@ export class GolfScene {
       `,
       fragmentShader: `
         uniform vec3 topColor;
+        uniform vec3 sunDir;
+        uniform vec3 moonDir;
         uniform vec3 horizonColor;
         uniform vec3 bottomColor;
         varying vec3 vWorldPos;
         void main() {
-          float h = normalize(vWorldPos).y;
+          vec3 viewDir = normalize(vWorldPos - cameraPosition);
+          bool timedSky = length(sunDir) > 0.5;
+          float h = timedSky ? viewDir.y : normalize(vWorldPos).y;
           vec3 col = h >= 0.0
             ? mix(horizonColor, topColor, pow(h, 0.55))
             : mix(horizonColor, bottomColor, pow(-h, 0.4));
+          float sun = dot(viewDir, sunDir);
+          float moon = dot(viewDir, moonDir);
+          if (timedSky) {
+            float daylight = smoothstep(-0.12,0.34,sunDir.y);
+            float twilight = smoothstep(-0.15,0.03,sunDir.y) * (1.0-smoothstep(0.04,0.48,sunDir.y));
+            float glow = twilight * pow(max(sun,0.0),3.0);
+            vec3 haze = mix(horizonColor,vec3(1.0,0.43,0.15),glow*0.65);
+            vec3 ground = mix(vec3(0.004,0.009,0.022),vec3(0.025,0.079,0.048),daylight);
+            ground += haze * (0.055 + glow*0.11);
+            col = mix(haze,topColor,smoothstep(-0.06,0.8,h));
+            col = mix(col,ground,1.0-exp(-max(-h,0.0)*7.0));
+            // Distant ridges pick up the same atmospheric colour as the sky.
+            float a = atan(viewDir.z,viewDir.x);
+            float ridge = 0.012*sin(9.0*a)+0.006*sin(24.0*a)+0.003*sin(51.0*a);
+            col = mix(col,ground,0.18*(1.0-smoothstep(ridge-0.015,ridge+0.002,h)));
+            col = mix(col,ground,0.26*(1.0-smoothstep(-0.048-ridge,-0.036-ridge,h)));
+          }
+          if (sunDir.y >= 0.0) {
+            col += vec3(0.68,0.38,0.095) * pow(max(sun,0.0), 65.0);
+            col += vec3(0.4,0.28,0.08) * pow(max(sun,0.0), 490.0);
+            col = mix(col, vec3(1.0,0.99,0.87), smoothstep(0.99915,0.99925,sun));
+          }
+          if (moonDir.y >= 0.0 && moon > 0.9991) {
+            vec3 tangent = (viewDir - moonDir * moon) / 0.039;
+            vec3 normal = tangent - moonDir * sqrt(max(0.0,1.0-dot(tangent,tangent)));
+            float lit = smoothstep(-0.045,0.055,dot(normal,sunDir));
+            vec3 lunar = mix(col * 0.78 + vec3(0.045,0.052,0.08), vec3(0.94,0.96,1.0), lit);
+            col = mix(col, lunar, smoothstep(0.99918,0.99928,moon));
+          }
           gl_FragColor = vec4(col, 1.0);
         }
       `,
     });
     this.scene.add(new THREE.Mesh(skyGeo, skyMat));
 
-    // Clean, even daylight lighting with zero shadow-map overhead
-    this.scene.add(new THREE.HemisphereLight(0xeef7ff, 0x324d34, 1.15));
-    const keyLight = new THREE.DirectionalLight(0xffffff, 1.55);
-    keyLight.position.set(600, 1400, 750);
-    this.scene.add(keyLight);
+    this.scene.add(this.daylight.ambient, this.daylight.key);
   }
 
   public async init(onStatus?: (msg: string) => void): Promise<TerrainMeta> {
@@ -291,6 +323,7 @@ export class GolfScene {
 
     onStatus?.('3D 코스 지형 및 18홀 야디지 가이드 구성 중...');
     this.buildTerrain();
+    this.loadShadowTrees().catch(error => console.warn('Tree shadows unavailable', error));
     this.createPad();
     this.buildPonds();
     this.buildOsmFeatures();
@@ -298,6 +331,7 @@ export class GolfScene {
 
     this.flyToOverview(false);
     this.wind = new WindLayer(this.scene, this.meta);
+    this.daylight.bind(this.meta.centerLat, this.meta.centerLon);
     window.addEventListener('keydown', this.handleArrow);
     window.addEventListener('keyup', this.handleArrow);
     window.addEventListener('blur', this.clearKeys);
@@ -355,6 +389,7 @@ export class GolfScene {
     this.terrainMat.onBeforeCompile = (shader) => {
       shader.uniforms.uSplatMap = this.terrainUniforms.uSplatMap;
       shader.uniforms.uSimMode = this.terrainUniforms.uSimMode;
+      shader.uniforms.uReliefDir = {value: this.daylight.relief};
 
       shader.vertexShader = shader.vertexShader
         .replace(
@@ -376,6 +411,7 @@ export class GolfScene {
           `#include <common>
            uniform sampler2D uSplatMap;
            uniform float uSimMode;
+           uniform vec3 uReliefDir;
            varying vec3 vSimWorldPos;
            varying vec2 vSimUv;
 
@@ -434,7 +470,7 @@ export class GolfScene {
              vec2 d2 = vec2(-0.5, 0.866);
              float s1 = smoothstep(-0.30, 0.30, sin(dot(wp, d1) * 0.56));
              float s2 = smoothstep(-0.30, 0.30, sin(dot(wp, d2) * 0.56));
-             float stripe = mix(s1, s2, 0.45);
+             float stripe = mix(0.5, mix(s1, s2, 0.45), 1.0 - smoothstep(1.0, 4.0, length(fwidth(wp))));
 
              vec3 procFw = mix(vec3(0.205, 0.475, 0.162), vec3(0.282, 0.578, 0.205), stripe) * (0.95 + 0.10 * nBlade);
              vec3 colFw  = mix(procFw * clamp(photoDetail, 0.82, 1.15), photoCol, 0.22);
@@ -447,8 +483,9 @@ export class GolfScene {
              float wCollar = smoothstep(0.22, 0.45, grRaw);
              float wGreen  = smoothstep(0.62, 0.82, grRaw);
              float gStripe = smoothstep(-0.25, 0.25, sin((wp.x * 0.7 + wp.y * 0.7) * 1.55));
-             vec3 colGreen = mix(vec3(0.245, 0.605, 0.225), vec3(0.318, 0.695, 0.272), gStripe) * (0.97 + 0.06 * nBlade);
-             courseCol = mix(courseCol, vec3(0.195, 0.465, 0.182), wCollar);
+             gStripe = mix(0.5, gStripe, 1.0 - smoothstep(0.35, 1.5, length(fwidth(wp))));
+             vec3 colGreen = mix(vec3(0.34, 0.71, 0.23), vec3(0.39, 0.77, 0.27), gStripe);
+             courseCol = mix(courseCol, vec3(0.12, 0.35, 0.14), wCollar);
              courseCol = mix(courseCol, colGreen, wGreen);
              simRoughnessOverride = mix(simRoughnessOverride, 0.63, wGreen);
 
@@ -461,11 +498,11 @@ export class GolfScene {
              courseCol = mix(courseCol, colSand, wBk);
 
              vec3 slope = normalize(cross(dFdx(vSimWorldPos), dFdy(vSimWorldPos)));
-             float relief = dot(slope, normalize(vec3(0.65, 0.55, 0.65)));
+             float relief = dot(slope, normalize(uReliefDir));
              float shade = clamp(1.0 + 0.92 * (relief - 0.513), 0.55, 1.34);
-             vec3 groundColor = mix(photoCol * 0.95, courseCol, inCourse);
+             shade = mix(shade, clamp(shade, 0.86, 1.12), wGreen);
              vec3 shadowTint = mix(vec3(0.79, 0.9, 1.0), vec3(1.0), smoothstep(0.55, 1.0, shade));
-             diffuseColor.rgb = groundColor * shade * shadowTint;
+             diffuseColor.rgb = mix(photoCol, courseCol * shade * shadowTint, inCourse);
            }`
         )
         .replace(
@@ -501,7 +538,48 @@ export class GolfScene {
     this.updateTerrainGeometry();
   }
 
+  private treeRows?: Float32Array;
+  private shadowTrees = new THREE.Group();
+  private lastShadow = -Infinity;
+
+  private async loadShadowTrees() {
+    const response = await fetch('./data/trees.bin');
+    if (!response.ok) throw new Error(String(response.status));
+    const rows = new Float32Array(await response.arrayBuffer());
+    if (!rows.length || rows.length % 5) throw new Error('Invalid tree data');
+    this.treeRows = rows;
+    // The orthophoto supplies the visible trees. Only draw their silhouettes in the depth pass.
+    const material = new THREE.MeshBasicMaterial({colorWrite:false, depthWrite:false});
+    for (const geometry of [new THREE.CylinderGeometry(.24,.42,1,5), new THREE.IcosahedronGeometry(1,1)]) {
+      const mesh = new THREE.InstancedMesh(geometry, material, rows.length/5);
+      mesh.castShadow = true;
+      this.shadowTrees.add(mesh);
+    }
+    this.positionShadowTrees();
+    this.scene.add(this.shadowTrees);
+  }
+
+  private positionShadowTrees() {
+    const rows = this.treeRows;
+    if (!rows) return;
+    const [trunks, crowns] = this.shadowTrees.children as THREE.InstancedMesh[];
+    const matrix = new THREE.Matrix4();
+    for (let i=0; i<rows.length; i+=5) {
+      const x = rows[i], z = rows[i+2], scale = rows[i+3];
+      const y = this.sampleWorldY(x,z);
+      const height = (rows[i+4] ? 10 : 8)*scale;
+      const radius = (rows[i+4] ? 3.3 : 4.8)*scale;
+      trunks.setMatrixAt(i/5, matrix.makeScale(scale,height,scale).setPosition(x,y+height/2,z));
+      crowns.setMatrixAt(i/5, matrix.makeScale(radius,height*.58,radius).setPosition(x,y+height,z));
+    }
+    for (const mesh of [trunks,crowns]) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
+    }
+  }
+
   private updateTerrainGeometry() {
+    this.positionShadowTrees();
     const geo = this.terrainMesh.geometry as THREE.PlaneGeometry;
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const gw = this.meta.gridWidth;
@@ -693,6 +771,7 @@ export class GolfScene {
       }
       flag.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 10);
       flag.position.set(0, 13.2, 0);
+      pole.castShadow = flag.castShadow = true;
       flagGroup.add(pole, flag);
       flagGroup.position.set(hole.green[0], greenY, hole.green[1]);
       group.add(flagGroup);
@@ -1580,11 +1659,37 @@ export class GolfScene {
     this.controls.update();
     this.wind?.update(dt, this.camera, this.controls.target, this.selectedHole === null, (x,z) => this.sampleWorldY(x,z));
     if (this.wind) this.updateFlags(this.wind);
-    this.renderer.render(this.scene, this.camera);
+    const timedSky = this.daylight.sky.sunDir.value.lengthSq() > 0;
+    this.backdropMesh.visible = !timedSky;
+    if (this.scene.fog) {
+      if (timedSky) this.scene.fog.color.copy(this.daylight.sky.horizonColor.value);
+      else this.scene.fog.color.set(0xbcd6e6);
+    }
+    const key = this.daylight.key;
+    const shadows = this.daylight.sunlight;
+    this.shadowTrees.visible = shadows;
+    if (key.castShadow !== shadows) {
+      key.castShadow = shadows;
+      this.terrainMat.needsUpdate = true;
+      this.lastShadow = -Infinity;
+    }
+    key.shadow.autoUpdate = false;
+    if (shadows && now - this.lastShadow > 100) {
+      key.shadow.needsUpdate = true;
+      this.lastShadow = now;
+    }
+    this.renderer.render(this.scene, this.daylight.cameraFor(this.camera, this.controls.target));
+    this.daylight.orient(this.controls.getAzimuthalAngle(), this.controls.getPolarAngle());
     this.updateLabels();
   };
 
   public dispose() {
+    this.daylight.key.shadow.dispose();
+    for (const tree of this.shadowTrees.children as THREE.InstancedMesh[]) {
+      tree.geometry.dispose();
+      (tree.material as THREE.Material).dispose();
+      tree.dispose();
+    }
     this.pad.remove();
 
     this.clearRings();
