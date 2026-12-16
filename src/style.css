@@ -558,15 +558,36 @@ body,
   font-weight: 700;
 }
 
-#daylight { width:276px; padding:10px 14px; font-size:12px; font-variant-numeric:tabular-nums; }
+.tool-panel {
+  width:300px;
+  padding:12px 14px;
+  font-size:12px;
+  font-variant-numeric:tabular-nums;
+  max-height:calc(100dvh - 130px);
+  overflow:auto;
+}
+.panel-heading {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding-bottom:8px;
+  border-bottom:1px solid var(--border-glass);
+}
+.panel-heading strong { margin-right:auto; font-size:14px; color:var(--text-main); }
+.panel-close {
+  width:30px; height:30px; border:none; border-radius:8px; cursor:pointer;
+  background:#ffffff14; color:var(--text-main); font:20px/1 system-ui;
+}
+.panel-close:hover,.mini-btn:hover { background:#ffffff30; }
+.panel-help { margin:0; line-height:1.65; color:var(--text-muted); }
+.sky-clock { margin-top:10px; }
 .sky-clock,.sky-info { display:flex; align-items:center; justify-content:space-between; }
-#sky-slider { width:100%; margin:9px 0; accent-color:#ffb04b; cursor:pointer; }
+#sky-slider { width:100%; margin:9px 0; accent-color:var(--accent); cursor:pointer; }
 .sky-info { line-height:1.7; }
 .sky-info > div { width:100%; }
 #ray-info { color:#ffbf56; }
 .sky-views { display:flex; gap:5px; margin-top:9px; }
 .sky-views button { flex:1; white-space:nowrap; padding:5px 2px; }
-.sky-views [aria-pressed=true] { background:#ffcd72; color:#332509; }
 .sky-views :disabled { opacity:.42; cursor:default; }
 body.sky-facing #labels-layer, body.sky-facing .map-pad { visibility:hidden; }
 body.sky-facing #scene-canvas { pointer-events:none; }
@@ -593,12 +614,9 @@ body.sky-facing #scene-canvas { pointer-events:none; }
 }
 #light-facing { margin-top:7px; padding:5px; background:#ffbe5121; border-radius:6px; text-align:center; color:#ffe0a1; font-weight:700; }
 @media (max-width:768px) {
-  .top-right-controls:has(#btn-daylight.active) { max-height:calc(100dvh - 110px); overflow-y:auto; }
   .top-right-controls > * { flex-shrink:0; }
 }
-.settings-panel {
-  width: 260px;
-  padding: 13px;
+.settings-panel,.measure-hud {
   display: flex;
   flex-direction: column;
   gap: 11px;
@@ -642,24 +660,8 @@ body.sky-facing #scene-canvas { pointer-events:none; }
 }
 
 /* Measurement HUD */
-.measure-hud {
-  width: 245px;
-  padding: 11px 13px;
-  display: flex;
-  flex-direction: column;
-  gap: 7px;
-}
-
-.measure-title {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--accent-gold);
-}
-
 .mini-btn {
+  min-height:30px;
   background: rgba(255, 255, 255, 0.12);
   border: none;
   color: var(--text-main);
@@ -802,7 +804,12 @@ body.sky-facing #scene-canvas { pointer-events:none; }
   #sidebar:not(.collapsed) ~ #gestures { display: none; }
   .bottom-bar { display: flex; inset: auto 6px max(6px, env(safe-area-inset-bottom)); padding: 5px; }
   .qs-btn { width: 42px; height: 42px; }
-  .settings-panel { max-height: calc(100dvh - 175px); overflow-y: auto; }
+  .top-right-controls > .tool-panel {
+    align-self:flex-end; max-width:calc(100% - 58px);
+    max-height:calc(100dvh - 270px - env(safe-area-inset-bottom));
+  }
+  body:has(.tool-panel:not(.hidden)) .floating-open-btn { padding:6px; font-size:12px; }
+  body:has(.tool-panel:not(.hidden)) .floating-open-btn span { display:none; }
 }
 @media (max-width: 768px) {
   .hole-circle-badge:not(.active) { width: 23px; height: 23px; font-size: 11px; border-width: 1px; }
@@ -931,9 +938,8 @@ body.sky-facing #scene-canvas { pointer-events:none; }
 }
 .range-actions { display:flex; flex-wrap:wrap; gap:4px; }
 .range-actions button { flex:1; padding:6px 2px; white-space:nowrap; }
-.range-actions [aria-pressed=true] { background:#107551; color:white; }
+.tool-panel .mini-btn[aria-pressed=true] { background:#107551; color:white; }
 .range-actions [hidden] { display:none !important; }
-.measure-hud { width:278px; }
 @media (max-width:768px), (pointer:coarse) {
   .map-pad { display:none; }
   #gps:not([hidden]) { display:block; }
@@ -967,10 +973,8 @@ body.sky-facing #scene-canvas { pointer-events:none; }
 }
 
 .measuring .hole-circle-badge { pointer-events:none; visibility:hidden; }
-body:has(.measure-hud:not(.hidden)) .floating-open-btn { visibility:hidden; }
-@media (max-height:520px) {
-  .measure-hud { max-height:calc(100dvh - 175px); overflow:auto; }
-  body:has(.measure-hud:not(.hidden)) .measure-hud { align-self:flex-start; }
+@media (max-height:620px) and (max-width:768px) {
+  .top-right-controls > .tool-panel { max-height:calc(100dvh - 126px); pointer-events:auto; }
 }
 
 #follow-status { color:#aac6b9; line-height:1.5; font-size:11px; }
