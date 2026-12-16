@@ -71,15 +71,17 @@ body,
   z-index:11;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .hole-hint::after {
+  .hole-hint::before, .hole-hint::after {
     content:"";
     position:absolute;
     inset:-4px;
     pointer-events:none;
-    border:2px solid #ffda65;
+    border:3px solid #ffda65;
+    box-shadow:0 0 5px #503900;
     border-radius:50%;
-    animation:hole-pulse 1.6s ease-out 3 both;
+    animation:hole-pulse 1.8s ease-out infinite;
   }
+  .hole-hint::after { animation-delay:-0.9s; }
 }
 @keyframes hole-pulse {
   from { transform:scale(1); opacity:1; }

@@ -537,15 +537,7 @@ golfScene
     setTimeout(() => {
       loadingOverlay.remove();
       const firstHole = document.querySelector('.hole-circle-badge[data-hole="1"]');
-      if (!firstHole || selectedHoleNum !== null) return;
-      try {
-        const key = 'satsuma.firstHoleHintShown';
-        if (localStorage.getItem(key)) return;
-        localStorage.setItem(key, '1');
-      } catch {
-        // The hint still works when browser storage is unavailable.
-      }
-      firstHole.classList.add('hole-hint');
+      if (selectedHoleNum === null) firstHole?.classList.add('hole-hint');
     }, 450);
   })
   .catch((err) => {
