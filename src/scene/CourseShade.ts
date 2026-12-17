@@ -48,11 +48,11 @@ export class CourseShade {
     const ctx = canvas.getContext('2d')!;
     ctx.drawImage(photo, 0, 0, w, h);
     const rgba = ctx.getImageData(0, 0, w, h).data;
-    // The illustrated maps use dark green for woodland. Height is approximate.
+    // Woodland in the graded aerials is dark green to blue-green.
     this.canopy = new Uint8Array(w*h);
     for (let i = 0; i < w*h; i++) {
       const r = rgba[4*i], g = rgba[4*i+1], b = rgba[4*i+2];
-      if (g < 145 && g > r+12 && g > b+8) this.canopy[i] = 9;
+      if (g < 140 && g > r+14 && g > b-12) this.canopy[i] = 9;
     }
     this.horizon = new Float32Array(w*h);
     this.pixels = new Uint8Array(w*h);
