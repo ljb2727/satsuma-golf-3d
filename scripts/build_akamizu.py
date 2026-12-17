@@ -66,6 +66,8 @@ small[0]=False
 flecks=cv2.dilate(small[labels].astype('uint8'),np.ones((7,7),'uint8'))
 mask[flecks>0,2]=0
 Image.fromarray(mask).save(tex/'splat_mask.png')
+from akamizu_color import export_aerial
+export_aerial(photo, mask, water, tex)
 # Preserve the existing tree sample grid, excluding crowns near mapped features.
 clear=cv2.dilate(greens | sand | water,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(27,27)))
 R,G,B=a.transpose(2,0,1)
@@ -78,7 +80,3 @@ for x0,y0,kind in [(284,1210,1),(289,1216,1),(295,1218,1),(302,1220,1),(308,1224
                    (378,1394,0),(1026,785,0)]:
  trees=np.vstack([trees,[(x0-750)*scale,0,(y0-800)*scale,1.15,kind]])
 trees.astype('<f4').tofile(data/'trees.bin')
-for path in [Path('public/textures/aerial.jpg'),tex/'aerial.jpg']:
- im=Image.open(path)
- im.thumbnail((800,800))
- im.save(path.parent/'cover.webp',quality=86)
