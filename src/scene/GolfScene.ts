@@ -1,4 +1,5 @@
 import { CourseShade } from './CourseShade';
+import { TerrainTiles } from './TerrainTiles';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
@@ -107,6 +108,12 @@ export class GolfScene {
   private is2DMode = false;
 
   private terrainMesh!: THREE.Mesh;
+  private terrainSource!: THREE.Mesh<THREE.PlaneGeometry>;
+  private tiles!: TerrainTiles;
+  private lastView = new THREE.Matrix4();
+  private movingUntil = 0;
+  private detailScale = { value: 1 };
+  private overlayRange = { value: 600 };
   private aerialMat?: THREE.MeshBasicMaterial;
   private terrainMat!: THREE.MeshStandardMaterial;
   private shade!: CourseShade;
@@ -419,6 +426,8 @@ export class GolfScene {
       shader.uniforms.uShade = { value: this.shade.texture };
       shader.uniforms.uSplatMap = this.terrainUniforms.uSplatMap;
       shader.uniforms.uSimMode = this.terrainUniforms.uSimMode;
+      shader.uniforms.uDetailScale = this.detailScale;
+      shader.uniforms.uOverlayRange = this.overlayRange;
       shader.uniforms.uReliefDir = {value: this.daylight.relief};
 
       shader.vertexShader = shader.vertexShader
@@ -442,6 +451,8 @@ export class GolfScene {
            uniform sampler2D uSplatMap;
            uniform sampler2D uShade;
            uniform float uSimMode;
+           uniform float uDetailScale;
+           uniform float uOverlayRange;
            uniform vec3 uReliefDir;
            varying vec3 vSimWorldPos;
            varying vec2 vSimUv;
@@ -466,14 +477,25 @@ export class GolfScene {
            float simRoughnessOverride = 0.86;
            if (uSimMode > 0.5) {
              vec3 photoCol = diffuseColor.rgb;
+             float metres = distance(cameraPosition, vSimWorldPos);
+             float detailDistance = metres / uDetailScale;
+             float overlay = 1.0 - smoothstep(uOverlayRange * 0.68, uOverlayRange, metres);
+             vec2 wp = vSimWorldPos.xz;
+             float footprint = length(fwidth(wp));
+             vec3 slope = normalize(cross(dFdx(vSimWorldPos), dFdy(vSimWorldPos)));
+             vec2 uvDx = dFdx(vSimUv), uvDy = dFdy(vSimUv);
+             if (overlay > 0.0) {
              float photoLum = dot(photoCol, vec3(0.299, 0.587, 0.114));
              // Preserve real z=18 micro-detail (stacked tee ovals, bunker edges, subtle turf variance)
              float photoDetail = clamp(photoLum * 1.65 + 0.52, 0.68, 1.28);
 
-             vec4 splat = texture2D(uSplatMap, vSimUv);
-             vec2 wp = vSimWorldPos.xz;
-             float nFine  = simNoise(wp * 1.4);
-             float nBlade = simNoise(wp * 4.8);
+             vec4 splat = textureGrad(uSplatMap, vSimUv, uvDx, uvDy);
+             float nFine = 0.5, nBlade = 0.5;
+             if (detailDistance < 300.0) {
+               nFine = mix(simNoise(wp * 1.4), 0.5, smoothstep(150.0,300.0,detailDistance));
+               if (detailDistance < 115.0)
+                 nBlade = mix(simNoise(wp * 4.8), 0.5, smoothstep(65.0,115.0,detailDistance));
+             }
 
              // Outside playable course (splat.a ~ 0.08): keep crisp z=18 real mountain & clubhouse orthophoto!
              float inCourse = smoothstep(0.10, 0.22, splat.a);
@@ -501,7 +523,7 @@ export class GolfScene {
              vec2 d2 = vec2(-0.5, 0.866);
              float s1 = smoothstep(-0.30, 0.30, sin(dot(wp, d1) * 0.56));
              float s2 = smoothstep(-0.30, 0.30, sin(dot(wp, d2) * 0.56));
-             float stripe = mix(0.5, mix(s1, s2, 0.45), 1.0 - smoothstep(1.0, 4.0, length(fwidth(wp))));
+             float stripe = mix(0.5, mix(s1, s2, 0.45), 1.0 - smoothstep(1.0, 4.0, footprint));
 
              vec3 procFw = mix(vec3(0.205, 0.475, 0.162), vec3(0.282, 0.578, 0.205), stripe) * (0.95 + 0.10 * nBlade);
              vec3 colFw  = mix(procFw * clamp(photoDetail, 0.82, 1.15), photoCol, 0.22);
@@ -514,7 +536,7 @@ export class GolfScene {
              float wCollar = smoothstep(0.22, 0.45, grRaw);
              float wGreen  = smoothstep(0.62, 0.82, grRaw);
              float gStripe = smoothstep(-0.25, 0.25, sin((wp.x * 0.7 + wp.y * 0.7) * 1.55));
-             gStripe = mix(0.5, gStripe, 1.0 - smoothstep(0.35, 1.5, length(fwidth(wp))));
+             gStripe = mix(0.5, gStripe, 1.0 - smoothstep(0.35, 1.5, footprint));
              vec3 colGreen = mix(vec3(0.34, 0.71, 0.23), vec3(0.39, 0.77, 0.27), gStripe);
              courseCol = mix(courseCol, vec3(0.12, 0.35, 0.14), wCollar);
              courseCol = mix(courseCol, colGreen, wGreen);
@@ -528,12 +550,13 @@ export class GolfScene {
              float wBk = smoothstep(0.40, 0.68, bkRaw);
              courseCol = mix(courseCol, colSand, wBk);
 
-             vec3 slope = normalize(cross(dFdx(vSimWorldPos), dFdy(vSimWorldPos)));
              float relief = dot(slope, normalize(uReliefDir));
              float shade = clamp(1.0 + 0.92 * (relief - 0.513), 0.55, 1.34);
              shade = mix(shade, clamp(shade, 0.86, 1.12), wGreen);
              vec3 shadowTint = mix(vec3(0.79, 0.9, 1.0), vec3(1.0), smoothstep(0.55, 1.0, shade));
-             diffuseColor.rgb = mix(photoCol, courseCol * shade * shadowTint, inCourse);
+             diffuseColor.rgb = mix(photoCol, courseCol * shade * shadowTint, inCourse * overlay);
+             simRoughnessOverride = mix(0.86, simRoughnessOverride, overlay);
+             }
              diffuseColor.rgb *= 1.0 - 0.54 * texture2D(uShade, vSimUv).r;
            }`
         )
@@ -546,7 +569,10 @@ export class GolfScene {
         );
     };
 
-    this.terrainMesh = new THREE.Mesh(geo, this.terrainMat);
+    // Raycast against the complete surface independently of the display LOD.
+    this.terrainSource = new THREE.Mesh(geo, this.terrainMat);
+    this.tiles = new TerrainTiles(geo);
+    this.terrainMesh = new THREE.Mesh(this.tiles.geometry, this.terrainMat);
     this.terrainMesh.receiveShadow = true;
     this.scene.add(this.terrainMesh);
 
@@ -564,7 +590,7 @@ export class GolfScene {
   private lastShadow = -Infinity;
 
   private updateTerrainGeometry() {
-    const geo = this.terrainMesh.geometry as THREE.PlaneGeometry;
+    const geo = this.terrainSource.geometry;
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const gw = this.meta.gridWidth;
     const gh = this.meta.gridHeight;
@@ -577,6 +603,7 @@ export class GolfScene {
     }
     pos.needsUpdate = true;
     geo.computeVertexNormals();
+    this.tiles.updateBounds();
 
     const baseY = -36;
     const verts: number[] = [];
@@ -979,6 +1006,7 @@ export class GolfScene {
 
     this.shotCenter = undefined;
     const h = this.refreshHole();
+    this.tiles.setRoute(h?.waypoints);
 
     if (!h) {
       this.flyToOverview(true);
@@ -1410,7 +1438,7 @@ export class GolfScene {
       this.pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
       this.pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
       this.raycaster.setFromCamera(this.pointer, this.camera);
-      const hits = this.raycaster.intersectObject(this.terrainMesh, false);
+      const hits = this.raycaster.intersectObject(this.terrainSource, false);
       if (hits.length === 0) return;
 
       const pt = hits[0].point;
@@ -1748,6 +1776,19 @@ export class GolfScene {
       this.lastShadow = now;
     }
     const viewCamera = this.daylight.cameraFor(this.camera, this.controls.target);
+    viewCamera.updateMatrixWorld();
+    if (!this.lastView.equals(viewCamera.matrixWorld)) {
+      this.movingUntil = now + 140;
+      this.lastView.copy(viewCamera.matrixWorld);
+    }
+    const performanceScale = this.autoQuality ? this.renderer.getPixelRatio() / this.pixelCap : 1;
+    const quality = (this.lowPower ? .76 : 1) * Math.sqrt(performanceScale);
+    const targetScale = quality * (now < this.movingUntil ? .78 : 1);
+    this.detailScale.value = THREE.MathUtils.damp(this.detailScale.value, targetScale, 10, dt);
+    // A long par 5 can require a camera farther away than the overview cutoff.
+    const range = this.selectedHole === null ? 620 * this.detailScale.value : 1200;
+    this.overlayRange.value = THREE.MathUtils.damp(this.overlayRange.value, range, 8, dt);
+    this.tiles.update(viewCamera, this.detailScale.value);
     this.renderer.render(this.scene, viewCamera);
     this.daylight.orient(viewCamera, this.controls.getAzimuthalAngle());
     this.updateLabels();
@@ -1759,6 +1800,8 @@ export class GolfScene {
     this.teeMaterial.dispose();
     this.teeMarker.dispose();
     this.shade?.texture.dispose();
+    this.tiles?.geometry.dispose();
+    this.terrainSource?.geometry.dispose();
     this.terrainUniforms.uSplatMap.value?.dispose();
     this.waterMat?.dispose();
     this.terrainMat?.dispose();
