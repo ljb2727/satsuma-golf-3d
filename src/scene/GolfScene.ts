@@ -173,17 +173,21 @@ export class GolfScene {
     this.onFlyoverEnd = callbacks.onFlyoverEnd;
     this.onAutoTourStep = callbacks.onAutoTourStep;
 
-    // Cap pixelRatio at 1.5 for huge fill-rate speedup on Retina / 4K / mobile Wi-Fi devices!
+    // Let users override the CPU-based estimate on integrated GPUs.
+    const quality = new URLSearchParams(location.search).get('quality');
+    const lowPower = quality === 'low' ||
+      (quality !== 'high' && navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
+    const pixelCap = lowPower ? 1 : (window.innerWidth <= 768 ? 2 : 1.5);
     this.renderer = new THREE.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: !lowPower,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, window.innerWidth <= 768 ? 2 : 1.5));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, pixelCap));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = !lowPower;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     this.scene = new THREE.Scene();
@@ -335,7 +339,7 @@ export class GolfScene {
 
     onStatus?.(`3D 코스 지형 및 ${HOLES.length}홀 야디지 가이드 구성 중...`);
     this.buildTerrain();
-    if (!isAkamizu) {
+    if (!isAkamizu && this.renderer.shadowMap.enabled) {
       this.loadShadowTrees().catch(error => console.warn('Tree shadows unavailable', error));
     }
     this.createPad();
@@ -559,9 +563,9 @@ export class GolfScene {
     this.treeRows = rows;
     // Instanced trunks and two crown types share the terrain height sampler.
     for (const [geometry, color] of [
-      [new THREE.CylinderGeometry(.21, .39, 1, 6), 0x665440],
-      [new THREE.IcosahedronGeometry(1, 1), 0x5a863f],
-      [new THREE.ConeGeometry(1, 2, 9, 4), 0x42734c],
+      [new THREE.CylinderGeometry(.21, .39, 1, 4, 1, true), 0x665440],
+      [new THREE.IcosahedronGeometry(1, 0), 0x5a863f],
+      [new THREE.ConeGeometry(1, 2, 6, 1), 0x42734c],
     ] as const) {
       if (!(geometry instanceof THREE.CylinderGeometry)) {
         const vertices = geometry.getAttribute('position');
@@ -572,11 +576,11 @@ export class GolfScene {
         }
         geometry.computeVertexNormals();
       }
-      const material = new THREE.MeshStandardMaterial({
-        color, roughness: 1, emissive: color, emissiveIntensity: .19, flatShading: true,
+      const material = new THREE.MeshLambertMaterial({
+        color, emissive: color, emissiveIntensity: .19, flatShading: true,
       });
       const mesh = new THREE.InstancedMesh(geometry, material, rows.length/5);
-      mesh.castShadow = true;
+      mesh.castShadow = this.shadowTrees.children.length > 0;
       this.shadowTrees.add(mesh);
     }
     this.positionShadowTrees();
@@ -1758,7 +1762,7 @@ export class GolfScene {
       else this.scene.fog.color.set(0xbcd6e6);
     }
     const key = this.daylight.key;
-    const shadows = this.daylight.sunlight;
+    const shadows = this.renderer.shadowMap.enabled && this.daylight.sunlight;
     if (key.castShadow !== shadows) {
       key.castShadow = shadows;
       this.terrainMat.needsUpdate = true;
