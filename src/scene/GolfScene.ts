@@ -112,6 +112,7 @@ export class GolfScene {
   private terrainUniforms = {
     uSplatMap: { value: null as THREE.Texture | null },
     uSimMode: { value: 1.0 },
+    uGradeAerial: { value: false },
   };
   private skirtMesh!: THREE.Mesh;
 
@@ -404,6 +405,7 @@ export class GolfScene {
     // manicured rough, putting green collars, carved silica-sand bunkers, and baked canopy shadows!
     this.terrainMat.onBeforeCompile = (shader) => {
       shader.uniforms.uSplatMap = this.terrainUniforms.uSplatMap;
+      shader.uniforms.uGradeAerial = this.terrainUniforms.uGradeAerial;
       shader.uniforms.uSimMode = this.terrainUniforms.uSimMode;
       shader.uniforms.uReliefDir = {value: this.daylight.relief};
 
@@ -427,6 +429,7 @@ export class GolfScene {
           `#include <common>
            uniform sampler2D uSplatMap;
            uniform float uSimMode;
+           uniform bool uGradeAerial;
            uniform vec3 uReliefDir;
            varying vec3 vSimWorldPos;
            varying vec2 vSimUv;
@@ -448,6 +451,23 @@ export class GolfScene {
         .replace(
           '#include <map_fragment>',
           `#include <map_fragment>
+           // Grade the Akamizu orthophoto in linear light. Preserve the source
+           // pixels for the feature extraction pipeline and other map layers.
+           if (uGradeAerial) {
+             vec3 rgb = diffuseColor.rgb;
+             vec4 course = texture2D(uSplatMap, vSimUv);
+             float luma = dot(rgb, vec3(.2126, .7152, .0722));
+             float grass = smoothstep(.045, .145, rgb.g-rgb.b)
+                         * (1.0-smoothstep(.035,.16,rgb.r-rgb.g))
+                         * smoothstep(.12,.33,luma)
+                         * smoothstep(.13,.48,course.a)
+                         * (1.0-smoothstep(.08,.55,course.b));
+             float trees = smoothstep(.005,.045,rgb.g-rgb.r)
+                         * (1.0-smoothstep(.14,.36,luma));
+             vec3 vivid = mix(vec3(luma),rgb,1.0+.32*grass+.42*trees);
+             vivid += luma * (grass*vec3(-.48,.125,-.19) + trees*vec3(-.14,.12,-.22));
+             diffuseColor.rgb = clamp(vivid,0.0,1.0);
+           }
            float simRoughnessOverride = 0.86;
            if (uSimMode > 0.5) {
              vec3 photoCol = diffuseColor.rgb;
@@ -1194,6 +1214,9 @@ export class GolfScene {
 
   public setLayer(layer: MapLayer) {
     if (!this.terrainMat) return;
+    // Water and instanced trees are separate meshes, independent of the terrain shader.
+    this.pondsGroup.visible = this.shadowTrees.visible = layer === 'simulator';
+    this.terrainUniforms.uGradeAerial.value = isAkamizu && layer === 'aerial';
     if (layer === 'simulator') {
       this.terrainUniforms.uSimMode.value = 1.0;
       this.terrainMat.map = this.textures.aerial;
@@ -1755,7 +1778,6 @@ export class GolfScene {
     }
     const key = this.daylight.key;
     const shadows = this.daylight.sunlight;
-    this.shadowTrees.visible = this.terrainUniforms.uSimMode.value > .5;
     if (key.castShadow !== shadows) {
       key.castShadow = shadows;
       this.terrainMat.needsUpdate = true;
