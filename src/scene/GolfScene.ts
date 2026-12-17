@@ -1,4 +1,3 @@
-import { playableTrees } from '../data/trees';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
@@ -27,7 +26,6 @@ export interface TerrainMeta {
   gridHeight: number;
   minElev: number;
   maxElev: number;
-  treeCount?: number;
   pondCount?: number;
   bunkerCount?: number;
 }
@@ -108,6 +106,7 @@ export class GolfScene {
   private is2DMode = false;
 
   private terrainMesh!: THREE.Mesh;
+  private aerialMat?: THREE.MeshBasicMaterial;
   private terrainMat!: THREE.MeshStandardMaterial;
   private terrainUniforms = {
     uSplatMap: { value: null as THREE.Texture | null },
@@ -320,7 +319,7 @@ export class GolfScene {
     const loader = new THREE.TextureLoader();
     const [splat, aerial, topo, elevation] = await Promise.all([
       loader.loadAsync(`${base}/textures/splat_mask.png`),
-      loader.loadAsync(`${base}/textures/aerial.jpg`),
+      loader.loadAsync(`${base}/textures/aerial.jpg${isAkamizu ? "?v=a5cdc997" : ""}`),
       loader.loadAsync(`${base}/textures/topo.jpg`),
       loader.loadAsync(`${base}/textures/elevation.jpg`),
     ]);
@@ -339,9 +338,6 @@ export class GolfScene {
 
     onStatus?.(`3D 코스 지형 및 ${HOLES.length}홀 야디지 가이드 구성 중...`);
     this.buildTerrain();
-    if (!isAkamizu && this.renderer.shadowMap.enabled) {
-      this.loadShadowTrees().catch(error => console.warn('Tree shadows unavailable', error));
-    }
     this.createPad();
     this.buildPonds();
     this.buildOsmFeatures();
@@ -551,67 +547,9 @@ export class GolfScene {
     this.updateTerrainGeometry();
   }
 
-  private treeRows?: Float32Array;
-  private shadowTrees = new THREE.Group();
   private lastShadow = -Infinity;
 
-  private async loadShadowTrees() {
-    const response = await fetch('./data/trees.bin');
-    if (!response.ok) throw new Error(String(response.status));
-    const rows = playableTrees(new Float32Array(await response.arrayBuffer()), HOLES);
-    if (!rows.length || rows.length % 5) throw new Error('Invalid tree data');
-    this.treeRows = rows;
-    // Instanced trunks and two crown types share the terrain height sampler.
-    for (const [geometry, color] of [
-      [new THREE.CylinderGeometry(.21, .39, 1, 4, 1, true), 0x665440],
-      [new THREE.IcosahedronGeometry(1, 0), 0x5a863f],
-      [new THREE.ConeGeometry(1, 2, 6, 1), 0x42734c],
-    ] as const) {
-      if (!(geometry instanceof THREE.CylinderGeometry)) {
-        const vertices = geometry.getAttribute('position');
-        for (let i=0; i<vertices.count; i++) {
-          const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i);
-          const branch = 1 + .18*Math.sin(x*9 + z*7 + y*11);
-          vertices.setXYZ(i, x*branch, y*branch, z*branch);
-        }
-        geometry.computeVertexNormals();
-      }
-      const material = new THREE.MeshLambertMaterial({
-        color, emissive: color, emissiveIntensity: .19, flatShading: true,
-      });
-      const mesh = new THREE.InstancedMesh(geometry, material, rows.length/5);
-      mesh.castShadow = this.shadowTrees.children.length > 0;
-      this.shadowTrees.add(mesh);
-    }
-    this.positionShadowTrees();
-    this.scene.add(this.shadowTrees);
-  }
-
-  private positionShadowTrees() {
-    const rows = this.treeRows;
-    if (!rows) return;
-    const [trunks, crowns, conifers] = this.shadowTrees.children as THREE.InstancedMesh[];
-    const matrix = new THREE.Matrix4();
-    crowns.count = conifers.count = 0;
-    for (let i=0; i<rows.length; i+=5) {
-      const x = rows[i], z = rows[i+2], scale = rows[i+3];
-      const y = this.sampleWorldY(x,z);
-      const height = (rows[i+4] ? 10 : 8)*scale;
-      const radius = (rows[i+4] ? 3.3 : 4.8)*scale;
-      trunks.setMatrixAt(i/5, matrix.makeScale(scale,height,scale).setPosition(x,y+height/2,z));
-      const group = rows[i+4] ? conifers : crowns;
-      const index = group.count++;
-      group.setMatrixAt(index, matrix.makeScale(radius, height*.63, radius).setPosition(x,y+height*.83,z));
-      group.setColorAt(index, new THREE.Color().setScalar(.78 + .32 * Math.abs(Math.sin(i))));
-    }
-    for (const mesh of [trunks,crowns,conifers]) {
-      mesh.instanceMatrix.needsUpdate = true;
-      mesh.computeBoundingSphere();
-    }
-  }
-
   private updateTerrainGeometry() {
-    this.positionShadowTrees();
     const geo = this.terrainMesh.geometry as THREE.PlaneGeometry;
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const gw = this.meta.gridWidth;
@@ -1200,8 +1138,16 @@ export class GolfScene {
 
   public setLayer(layer: MapLayer) {
     if (!this.terrainMat) return;
-    // Water and instanced trees are separate meshes, independent of the terrain shader.
-    this.pondsGroup.visible = this.shadowTrees.visible = layer === 'simulator';
+    this.pondsGroup.visible = layer === 'simulator';
+    if (isAkamizu && layer === 'aerial') {
+      // Preserve the calibrated sRGB photo across lighting and weather changes.
+      this.aerialMat ??= new THREE.MeshBasicMaterial({
+        map: this.textures.aerial, toneMapped: false, fog: false,
+      });
+      this.terrainMesh.material = this.aerialMat;
+      return;
+    }
+    this.terrainMesh.material = this.terrainMat;
     if (layer === 'simulator') {
       this.terrainUniforms.uSimMode.value = 1.0;
       this.terrainMat.map = this.textures.aerial;
@@ -1784,11 +1730,7 @@ export class GolfScene {
     this.daylight.dispose();
     this.teeMaterial.dispose();
     this.teeMarker.dispose();
-    for (const tree of this.shadowTrees.children as THREE.InstancedMesh[]) {
-      tree.geometry.dispose();
-      (tree.material as THREE.Material).dispose();
-      tree.dispose();
-    }
+    this.aerialMat?.dispose();
     this.pad.remove();
 
     this.clearRings();
