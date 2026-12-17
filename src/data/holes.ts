@@ -1,6 +1,7 @@
+import { akamizuHoles } from './akamizu';
 export interface HoleInfo {
   number: number;
-  course: 'OUT' | 'IN';
+  course: 'OUT' | 'IN' | '기지마' | '나카다케' | '가이린';
   par: number;
   blueYds: number;
   whiteYds: number;
@@ -21,7 +22,7 @@ export const CLUBHOUSE_POS: [number, number] = [431, 148];
  * 1:1 Orthophoto-locked 18-hole routing & yardages for Satsuma Golf & Onsen Resort
  * (薩摩ゴルフ＆温泉リゾート) — every Tee, Fairway curve, and Putting Green matches the 0.5m/px z=18 aerial photo.
  */
-export const HOLES: HoleInfo[] = [
+const satsumaHoles: HoleInfo[] = [
   {
     number: 1,
     course: 'OUT',
@@ -239,3 +240,17 @@ export const HOLES: HoleInfo[] = [
     tip: '중앙 연못 남쪽을 지나 클럽하우스와 온천 리조트 정면으로 피니시하는 파5 홀. 투온 시도 시 그린 주변 가드 벙커를 주의하세요.',
   },
 ];
+
+export const isAkamizu = new URLSearchParams(location.search).get('resort') === 'akamizu';
+export const rounds = [
+  {id:'all', label:'전체 27홀 · 가이린 휴장', courses:['기지마','나카다케','가이린']},
+  {id:'kishimanakadake', label:'기지마 → 나카다케', courses:['기지마','나카다케']},
+  {id:'kishimagairin', label:'기지마 → 가이린(휴장)', courses:['기지마','가이린']},
+  {id:'gairinnakadake', label:'가이린(휴장) → 나카다케', courses:['가이린','나카다케']},
+];
+const roundId = new URLSearchParams(location.search).get('round');
+export const round = rounds.find(r => r.id === roundId) ?? rounds[0];
+export const HOLES = isAkamizu
+  ? round.courses.flatMap(course => akamizuHoles.filter(h => h.course === course))
+      .map((h,i) => ({...h,number:i+1}))
+  : satsumaHoles;

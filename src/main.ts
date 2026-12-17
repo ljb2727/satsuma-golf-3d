@@ -1,6 +1,5 @@
-import './style.css';
 import { trackEvent } from './firebase';
-import { HOLES, HoleInfo } from './data/holes';
+import { HOLES, HoleInfo, isAkamizu, round, rounds } from './data/holes';
 import { GolfScene, MapLayer } from './scene/GolfScene';
 
 const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement;
@@ -50,7 +49,45 @@ const chkYardage = document.getElementById('chk-yardage') as HTMLInputElement;
 const chkOsm = document.getElementById('chk-osm') as HTMLInputElement;
 const chkLabels = document.getElementById('chk-labels') as HTMLInputElement;
 
-let currentTab: 'overview' | 'out' | 'in' = 'overview';
+let currentTab = 'overview';
+const totalPar = HOLES.reduce((sum,h) => sum+h.par,0);
+const title = isAkamizu ? '아카미즈 골프 리조트' : '사츠마 골프 & 온천 리조트';
+document.title = title + ' — 3D 코스 투어';
+document.querySelector('.loader-title')!.textContent = title;
+if (isAkamizu) {
+  document.body.classList.add('akamizu');
+
+  document.querySelector('.brand-title')!.textContent = title;
+  document.querySelector('.brand-badge')!.textContent = `KUMAMOTO · ${HOLES.length} HOLES · PAR ${totalPar}`;
+  document.querySelector('.brand-sub')!.textContent = '赤水ゴルフリゾート · 운영 18홀 · 가이린 휴장';
+  document.querySelector('[data-layer="aerial"]')!.textContent = '실사';
+  chkOsm.closest('label')!.style.display = 'none';
+  document.querySelector('#btn-play-tour')!.setAttribute('title',`${HOLES.length}홀 미리보기`);
+  for (const parent of ['.brand-header > div','.settings-panel']) {
+    const select = document.createElement('select');
+    select.className = 'round-select';
+    select.setAttribute('aria-label','아카미즈 코스 조합');
+    for (const item of rounds) select.add(new Option(item.label,item.id));
+    select.value = round.id;
+    select.onchange = () => location.assign('?resort=akamizu&round='+select.value);
+    document.querySelector(parent)!.append(select);
+  }
+  document.querySelectorAll('.tab-btn:not([data-tab="overview"])').forEach(el => el.remove());
+  for (const course of new Set(HOLES.map(h=>h.course))) {
+    const button = document.createElement('button');
+    button.className = 'tab-btn';
+    button.dataset.tab = course;
+    button.textContent = course;
+    document.querySelector('.course-tabs')!.append(button);
+  }
+  document.querySelector('.settings-panel')!.insertAdjacentHTML('beforeend',
+    `<small>홀 경로는 추정치입니다. 현장 거리와 다를 수 있습니다.<br>
+      <a href="https://atsumaru-golf-aso.jp/aso/course.html" target="_blank" rel="noopener">공식 코스 안내</a> ·
+      <a href="https://booking.gora.golf.rakuten.co.jp/guide/course_info/disp/c_id/430003/" target="_blank" rel="noopener">스코어카드</a> ·
+      <a href="https://greenon.jp/course_detail/show_course.php?course=43004&amp;type=all" target="_blank" rel="noopener">가이린 기록</a><br>
+      일본 국토지리원 항공사진·지형도·표고 자료 가공</small>`);
+}
+let elevationRange = '';
 let selectedHoleNum: number | null = null;
 let measureActive = false;
 let daylightActive = false;
@@ -160,6 +197,7 @@ function renderHoleGrid() {
   sidebarOverview.setAttribute('aria-pressed', String(selectedHoleNum === null));
   holeGrid.innerHTML = '';
   const list = HOLES.filter((h) => {
+    if (isAkamizu) return currentTab === 'overview' || h.course === currentTab;
     if (currentTab === 'out') return h.course === 'OUT';
     if (currentTab === 'in') return h.course === 'IN';
     return true;
@@ -183,13 +221,13 @@ function renderHoleGrid() {
 
 function updateDetailCard(hole: HoleInfo | null) {
   if (!hole) {
-    detailCourseTag.textContent = 'FULL COURSE · 18 HOLES';
-    detailTitle.textContent = '전체 18홀 코스 오버뷰';
-    detailParBadge.textContent = 'PAR 72';
+    detailCourseTag.textContent = `FULL COURSE · ${HOLES.length} HOLES`;
+    detailTitle.textContent = `전체 ${HOLES.length}홀 코스 오버뷰`;
+    detailParBadge.textContent = `PAR ${totalPar}`;
     metricBlue.textContent = `${totalBackYds.toLocaleString()} yd`;
     metricWhite.textContent = `${totalRegYds.toLocaleString()} yd`;
-    metricElev.textContent = '161.3 m';
-    detailDesc.textContent = '사츠마 골프 & 온천 리조트는 숲과 연못을 따라 펼쳐지는 18홀 파72 코스입니다.';
+    metricElev.textContent = elevationRange;
+    detailDesc.textContent = isAkamizu ? round.courses.map((c,i) => `${c}${c==='가이린'?'(휴장)':''} ${i*9+1}–${i*9+9}`).join(' · ') + '. 홀 경로는 항공사진 기준 추정치입니다.' : '사츠마 골프 & 온천 리조트는 숲과 연못을 따라 펼쳐지는 18홀 파72 코스입니다.';
     btnPrevHole.disabled = true;
     btnNextHole.disabled = false;
     btnFlyover.textContent = '✈ 1번홀 플라이오버';
@@ -200,16 +238,16 @@ function updateDetailCard(hole: HoleInfo | null) {
   const sign = delta >= 0 ? '+' : '';
   const slopeArrow = delta >= 1.5 ? '▲' : delta <= -1.5 ? '▼' : '—';
 
-  detailCourseTag.textContent = `${hole.course} COURSE · HOLE ${hole.number}`;
-  detailTitle.textContent = `${hole.number}번 홀`;
+  detailCourseTag.textContent = `${hole.course} COURSE · HOLE ${isAkamizu ? (hole.number-1)%9+1 : hole.number}${hole.course==='가이린'?' · 휴장':''}`;
+  detailTitle.textContent = isAkamizu ? `${hole.course} ${(hole.number-1)%9+1}번${hole.course==='가이린'?' · 휴장':''}` : `${hole.number}번 홀`;
   detailParBadge.textContent = `PAR ${hole.par}`;
   metricBlue.textContent = `${hole.blueYds} yd`;
   metricWhite.textContent = `${hole.whiteYds} yd`;
   metricElev.textContent = `${sign}${delta.toFixed(1)}m ${slopeArrow}`;
-  detailDesc.textContent = hole.tip;
+  detailDesc.textContent = (isAkamizu ? (hole.course === '가이린' ? '휴장 · 과거 기록 · 경로 추정 / ' : '경로 추정 / ') : '') + hole.tip;
 
   btnPrevHole.disabled = hole.number <= 1;
-  btnNextHole.disabled = hole.number >= 18;
+  btnNextHole.disabled = hole.number >= HOLES.length;
   btnFlyover.textContent = '✈ 홀 플라이오버';
   btnFlyover.classList.remove('flying');
 }
@@ -229,7 +267,7 @@ function selectHole(holeNum: number | null, automatic = false) {
   renderQuickStrip();
   const h = holeNum ? HOLES.find((x) => x.number === holeNum) ?? null : null;
   updateDetailCard(h);
-  if (!automatic) trackEvent('select_hole', { hole: holeNum ?? 0 });
+  if (!automatic) trackEvent('select_hole', { resort: title, round: isAkamizu ? round.id : 'all', hole: holeNum ?? 0 });
 }
 
 // Tabs
@@ -237,7 +275,7 @@ document.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach((btn) => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
     btn.classList.add('active');
-    currentTab = btn.dataset.tab as 'overview' | 'out' | 'in';
+    currentTab = btn.dataset.tab ?? 'overview';
     renderHoleGrid();
   });
 });
@@ -322,7 +360,7 @@ btnPrevHole.addEventListener('click', () => {
 });
 btnNextHole.addEventListener('click', () => {
   if (selectedHoleNum === null) selectHole(1);
-  else if (selectedHoleNum < 18) selectHole(selectedHoleNum + 1);
+  else if (selectedHoleNum < HOLES.length) selectHole(selectedHoleNum + 1);
 });
 btnFlyover.addEventListener('click', () => {
   if (golfScene.isFlying()) {
@@ -337,7 +375,7 @@ btnFlyover.addEventListener('click', () => {
   syncViewModeBtn();
 });
 
-// Play Full 18-Hole Auto Tour
+// Play the selected round
 btnPlayTour.addEventListener('click', () => {
   if (golfScene.isAutoTourRunning()) {
     golfScene.stopAutoTour();
@@ -530,7 +568,8 @@ golfScene
   .init((msg) => {
     loadingStatus.textContent = msg;
   })
-  .then(() => {
+  .then(meta => {
+    elevationRange = (meta.maxElev - meta.minElev).toFixed(1) + " m";
     updateDetailCard(null);
     setTimeout(()=>document.getElementById('gestures')?.remove(), 7500);
     loadingOverlay.classList.add('fade-out');

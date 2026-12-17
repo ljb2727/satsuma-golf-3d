@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>사츠마 골프 & 온천 리조트 — 3D 코스 투어</title>
+    <title>규슈 골프 리조트 — 3D 코스 투어</title>
     <link
       rel="icon"
       href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>⛳</text></svg>"
@@ -16,7 +16,26 @@
     />
   </head>
   <body>
-    <div id="app">
+    <main id="intro">
+      <div>
+        <small>KYUSHU &nbsp; / &nbsp; GOLF ATLAS</small>
+        <h1>어디를 둘러볼까요?</h1>
+        <div class="destinations">
+          <a href="?resort=akamizu">
+            <small>KUMAMOTO &nbsp; · &nbsp; ASO</small>
+            <strong>아카미즈 골프 리조트</strong>
+            <span>27홀 · 기지마 / 나카다케 / 가이린(휴장)</span>
+          </a>
+          <a href="?resort=satsuma">
+            <small>KAGOSHIMA &nbsp; · &nbsp; SATSUMA</small>
+            <strong>사츠마 골프 &amp; 온천 리조트</strong>
+            <span>18홀 · OUT / IN</span>
+          </a>
+        </div>
+        <footer>항공사진 · 지형도 · 고도 자료 &nbsp; <a href="https://maps.gsi.go.jp/" target="_blank" rel="noopener">일본 국토지리원</a> 가공</footer>
+      </div>
+    </main>
+    <div id="app" hidden>
       <canvas id="scene-canvas"></canvas>
       <div id="sun-flow" hidden aria-hidden="true"></div>
 
@@ -24,8 +43,8 @@
       <div id="loading-overlay">
         <div class="loader-card">
           <div class="loader-spinner"></div>
-          <div class="loader-title">Satsuma Golf &amp; Onsen Resort 3D</div>
-          <div class="loader-sub" id="loading-status">5m LiDAR 지형 및 0.5m 초고해상도 코스 데이터를 불러오는 중...</div>
+          <div class="loader-title">Kyushu Golf Atlas</div>
+          <div class="loader-sub" id="loading-status">코스 데이터를 불러오는 중...</div>
         </div>
       </div>
 
@@ -33,7 +52,7 @@
       <aside id="sidebar" class="glass-panel">
         <div class="brand-header">
           <div>
-            <div class="brand-badge">KAGOSHIMA · 18 HOLES · PAR 72</div>
+            <a class="resort-link" href="?">← 골프장 선택</a><div class="brand-badge">KAGOSHIMA · 18 HOLES · PAR 72</div>
             <h1 class="brand-title">사츠마 골프 &amp; 온천 리조트</h1>
             <p class="brand-sub">薩摩ゴルフ＆温泉リゾート · 6,988 yds</p>
           </div>
@@ -139,7 +158,7 @@
 
         <!-- Settings Popover -->
         <div id="settings-panel" class="glass-panel tool-panel settings-panel hidden">
-          <div class="panel-heading"><strong>옵션</strong><button class="panel-close" aria-label="옵션 닫기">×</button></div>
+          <a class="resort-link" href="?">← 골프장 다시 선택</a><div class="panel-heading"><strong>옵션</strong><button class="panel-close" aria-label="옵션 닫기">×</button></div>
           <p class="panel-help">드래그·방향키로 이동 · 휠 스크롤로 확대·축소<br>오른쪽 버튼이나 휠 버튼을 누르고 드래그해 회전<br>두 손가락으로 확대·축소·회전<br>하늘색 화살표는 바람이 불어가는 방향입니다.</p>
           <div class="setting-row">
             <label for="slider-exag">지형 고도 과장 <span id="val-exag">1.35x</span></label>
@@ -189,6 +208,6 @@
       <div id="labels-layer"></div>
     </div>
 
-    <script type="module" src="/src/main.ts"></script>
+    <script type="module" src="/src/entry.ts"></script>
   </body>
 </html>
