@@ -1,3 +1,4 @@
+import { playableTrees } from '../data/trees';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
@@ -48,6 +49,7 @@ interface PondInfo {
   center: [number, number];
   area: number;
   polygon: [number, number][];
+  islands?: [number, number][][];
 }
 
 export interface MeasureResult {
@@ -99,6 +101,7 @@ export class GolfScene {
 
   private meta!: TerrainMeta;
   private heightData!: Float32Array;
+  private surfaceData!: Float32Array;
   private pondsData: PondInfo[] = [];
   private osmData!: OsmData;
   private exaggeration = 1.35;
@@ -292,15 +295,20 @@ export class GolfScene {
   public async init(onStatus?: (msg: string) => void): Promise<TerrainMeta> {
     const base = isAkamizu ? './akamizu' : '.';
     onStatus?.('고도 및 코스 데이터를 불러오는 중...');
-    const [metaRes, hmRes, osmRes, pondsRes] = await Promise.all([
+    const [metaRes, hmRes, surfaceRes, osmRes, pondsRes] = await Promise.all([
       fetch(`${base}/data/terrain_meta.json`),
       fetch(`${base}/data/heightmap.bin`),
+      fetch(`${base}/data/surface.bin`),
       isAkamizu ? null : fetch('./data/osm_features.json'),
-      isAkamizu ? null : fetch('./data/ponds.json'),
+      fetch(`${base}/data/ponds.json`),
     ]);
 
     this.meta = await metaRes.json();
     this.heightData = new Float32Array(await hmRes.arrayBuffer());
+    this.surfaceData = new Float32Array(await surfaceRes.arrayBuffer());
+    if (this.surfaceData.length !== this.meta.gridWidth * this.meta.gridHeight) {
+      throw new Error('Invalid course surface grid');
+    }
     this.osmData = osmRes ? await osmRes.json() : {paths:[], streams:[]};
     this.pondsData = pondsRes ? await pondsRes.json() : [];
 
@@ -344,6 +352,10 @@ export class GolfScene {
   }
 
   public sampleElevationMeters(x: number, z: number): number {
+    return this.sampleGrid(x, z, this.heightData);
+  }
+
+  private sampleGrid(x: number, z: number, grid: Float32Array): number {
     const gw = this.meta.gridWidth;
     const gh = this.meta.gridHeight;
     const u = THREE.MathUtils.clamp(x / this.meta.widthMeters + 0.5, 0, 1);
@@ -354,10 +366,10 @@ export class GolfScene {
     const j0 = Math.min(gh - 2, Math.floor(gj));
     const di = gi - i0;
     const dj = gj - j0;
-    const h00 = this.heightData[j0 * gw + i0];
-    const h10 = this.heightData[j0 * gw + i0 + 1];
-    const h01 = this.heightData[(j0 + 1) * gw + i0];
-    const h11 = this.heightData[(j0 + 1) * gw + i0 + 1];
+    const h00 = grid[j0 * gw + i0];
+    const h10 = grid[j0 * gw + i0 + 1];
+    const h01 = grid[(j0 + 1) * gw + i0];
+    const h11 = grid[(j0 + 1) * gw + i0 + 1];
     return h00 * (1 - di) * (1 - dj) + h10 * di * (1 - dj) + h01 * (1 - di) * dj + h11 * di * dj;
   }
 
@@ -366,7 +378,7 @@ export class GolfScene {
   }
 
   public sampleWorldY(x: number, z: number): number {
-    return this.elevToWorldY(this.sampleElevationMeters(x, z));
+    return this.elevToWorldY(this.sampleGrid(x, z, this.surfaceData));
   }
 
   public getHoleElevDelta(hole: HoleInfo): number {
@@ -540,12 +552,27 @@ export class GolfScene {
   private async loadShadowTrees() {
     const response = await fetch(isAkamizu ? "./akamizu/data/trees.bin" : "./data/trees.bin");
     if (!response.ok) throw new Error(String(response.status));
-    const rows = new Float32Array(await response.arrayBuffer());
+    const rows = playableTrees(new Float32Array(await response.arrayBuffer()), HOLES);
     if (!rows.length || rows.length % 5) throw new Error('Invalid tree data');
     this.treeRows = rows;
-    // The orthophoto supplies the visible trees. Only draw their silhouettes in the depth pass.
-    const material = new THREE.MeshBasicMaterial({colorWrite:false, depthWrite:false});
-    for (const geometry of [new THREE.CylinderGeometry(.24,.42,1,5), new THREE.IcosahedronGeometry(1,1)]) {
+    // Instanced trunks and two crown types share the terrain height sampler.
+    for (const [geometry, color] of [
+      [new THREE.CylinderGeometry(.21, .39, 1, 6), 0x665440],
+      [new THREE.IcosahedronGeometry(1, 1), 0x5a863f],
+      [new THREE.ConeGeometry(1, 2, 9, 4), 0x42734c],
+    ] as const) {
+      if (!(geometry instanceof THREE.CylinderGeometry)) {
+        const vertices = geometry.getAttribute('position');
+        for (let i=0; i<vertices.count; i++) {
+          const x = vertices.getX(i), y = vertices.getY(i), z = vertices.getZ(i);
+          const branch = 1 + .18*Math.sin(x*9 + z*7 + y*11);
+          vertices.setXYZ(i, x*branch, y*branch, z*branch);
+        }
+        geometry.computeVertexNormals();
+      }
+      const material = new THREE.MeshStandardMaterial({
+        color, roughness: 1, emissive: color, emissiveIntensity: .19, flatShading: true,
+      });
       const mesh = new THREE.InstancedMesh(geometry, material, rows.length/5);
       mesh.castShadow = true;
       this.shadowTrees.add(mesh);
@@ -557,17 +584,21 @@ export class GolfScene {
   private positionShadowTrees() {
     const rows = this.treeRows;
     if (!rows) return;
-    const [trunks, crowns] = this.shadowTrees.children as THREE.InstancedMesh[];
+    const [trunks, crowns, conifers] = this.shadowTrees.children as THREE.InstancedMesh[];
     const matrix = new THREE.Matrix4();
+    crowns.count = conifers.count = 0;
     for (let i=0; i<rows.length; i+=5) {
       const x = rows[i], z = rows[i+2], scale = rows[i+3];
       const y = this.sampleWorldY(x,z);
       const height = (rows[i+4] ? 10 : 8)*scale;
       const radius = (rows[i+4] ? 3.3 : 4.8)*scale;
       trunks.setMatrixAt(i/5, matrix.makeScale(scale,height,scale).setPosition(x,y+height/2,z));
-      crowns.setMatrixAt(i/5, matrix.makeScale(radius,height*.58,radius).setPosition(x,y+height,z));
+      const group = rows[i+4] ? conifers : crowns;
+      const index = group.count++;
+      group.setMatrixAt(index, matrix.makeScale(radius, height*.63, radius).setPosition(x,y+height*.83,z));
+      group.setColorAt(index, new THREE.Color().setScalar(.78 + .32 * Math.abs(Math.sin(i))));
     }
-    for (const mesh of [trunks,crowns]) {
+    for (const mesh of [trunks,crowns,conifers]) {
       mesh.instanceMatrix.needsUpdate = true;
       mesh.computeBoundingSphere();
     }
@@ -583,7 +614,7 @@ export class GolfScene {
     for (let j = 0; j < gh; j++) {
       for (let i = 0; i < gw; i++) {
         const idx = j * gw + i;
-        pos.setY(idx, this.elevToWorldY(this.heightData[idx]));
+        pos.setY(idx, this.elevToWorldY(this.surfaceData[idx]));
       }
     }
     pos.needsUpdate = true;
@@ -669,6 +700,11 @@ export class GolfScene {
         shape.lineTo(pond.polygon[i][0], -pond.polygon[i][1]);
       }
       shape.closePath();
+      for (const island of pond.islands ?? []) {
+        const ring = new THREE.Path(island.map(([x,z]) => new THREE.Vector2(x,-z)));
+        ring.closePath();
+        shape.holes.push(ring);
+      }
 
       const geo = new THREE.ShapeGeometry(shape);
       geo.rotateX(-Math.PI / 2);
@@ -717,6 +753,9 @@ export class GolfScene {
     return new Line2(geometry, new LineMaterial({color, linewidth}));
   }
 
+  private readonly teeMarker = new THREE.SphereGeometry(.95, 12, 8);
+  private readonly teeMaterial = new THREE.MeshStandardMaterial({ color: 0x287aff, emissive: 0x113577 });
+
   private buildHoles() {
     this.holesGroup.clear();
     for (const hv of this.holeVisuals) {
@@ -739,6 +778,17 @@ export class GolfScene {
       const overviewLine = this.routeLine(curvePts, 0xffffff, 1.25);
       group.add(overviewLine);
 
+      const [tx, tz] = hole.tee;
+      const [ax, az] = waypoints[1];
+      const span = Math.hypot(ax-tx, az-tz);
+      for (const offset of [-3, 3]) {
+        const x = tx - (az-tz)*offset/span;
+        const z = tz + (ax-tx)*offset/span;
+        const marker = new THREE.Mesh(this.teeMarker, this.teeMaterial);
+        marker.position.set(x, this.sampleWorldY(x,z)+.65, z);
+        group.add(marker);
+      }
+
       // Glowing Lime-Green Pin Disc on Green
       const pinDot = new THREE.Mesh(new THREE.CylinderGeometry(4.8, 4.8, 1.2, 18), pinDotMat);
       pinDot.position.set(hole.green[0], greenY + 0.8, hole.green[1]);
@@ -754,7 +804,7 @@ export class GolfScene {
       );
       pole.position.y = 8;
 
-      const color = hole.course === '가이린' ? 0x60a5fa : hole.course === 'OUT' || hole.course === '기지마' ? 0xef4444 : 0xf59e0b;
+      const color = hole.course === 'OUT' || hole.course === '기지마' ? 0xef4444 : 0xf59e0b;
       const flag = new THREE.Mesh(
         new THREE.PlaneGeometry(8.5, 5.2, 24, 4),
         new THREE.MeshLambertMaterial({
@@ -780,7 +830,7 @@ export class GolfScene {
       if (hole.number === 1) labelEl.classList.add('hole-hint');
       labelEl.dataset.hole = String(hole.number);
       labelEl.textContent = String(hole.number);
-      labelEl.title = (isAkamizu ? hole.course + (hole.course === '가이린' ? ' 휴장 · ' : ' · ') : '') + `${hole.number}번 홀 (Par ${hole.par} · ${hole.blueYds} yds)`;
+      labelEl.title = (isAkamizu ? hole.course + ' · ' : '') + `${hole.number}번 홀 (Par ${hole.par} · ${hole.blueYds} yds)`;
       labelEl.addEventListener('click', (e) => {
         e.stopPropagation();
         this.onSelectHoleFrom3D?.(hole.number);
@@ -1046,31 +1096,24 @@ export class GolfScene {
     this.pad.classList.remove('flat');
     this.cameraAnim = null;
 
-    const dir = new THREE.Vector2(h.green[0] - h.tee[0], h.green[1] - h.tee[1]).normalize();
-    const p0 = new THREE.Vector3(
-      h.tee[0] - dir.x * 85,
-      this.sampleWorldY(h.tee[0], h.tee[1]) + 46,
-      h.tee[1] - dir.y * 85
-    );
-    const midX = h.ip ? h.ip[0] : (h.tee[0] + h.green[0]) * 0.5;
-    const midZ = h.ip ? h.ip[1] : (h.tee[1] + h.green[1]) * 0.5;
-    const p1 = new THREE.Vector3(midX, this.sampleWorldY(midX, midZ) + 44, midZ);
-    const p2 = new THREE.Vector3(
-      h.green[0] - dir.x * 65 + dir.y * 25,
-      this.sampleWorldY(h.green[0], h.green[1]) + 35,
-      h.green[1] - dir.y * 65 - dir.x * 25
-    );
-
-    const look0 = new THREE.Vector3(midX, this.sampleWorldY(midX, midZ) + 5, midZ);
-    const look1 = new THREE.Vector3(
-      h.green[0],
-      this.sampleWorldY(h.green[0], h.green[1]) + 4,
-      h.green[1]
-    );
-
+    // Sample by distance along the corrected fairway, including doglegs.
+    const route = new THREE.CatmullRomCurve3(h.waypoints.map(([x,z]) => new THREE.Vector3(x,0,z)));
+    const length = route.getLength();
+    const positions: THREE.Vector3[] = [], targets: THREE.Vector3[] = [];
+    for (let i=0; i<=32; i++) {
+      const t = i/32;
+      const distance = (length-40)*t;
+      const pos = route.getPointAt(distance/length);
+      if (!i) pos.addScaledVector(route.getTangentAt(0), -6);
+      pos.y = this.sampleWorldY(pos.x,pos.z) + 12 + 19*t + 16*Math.sin(Math.PI*t);
+      const target = route.getPointAt(Math.min(1,(distance + 42 + 25*Math.sin(Math.PI*t))/length));
+      target.y = this.sampleWorldY(target.x,target.z) + 3;
+      positions.push(pos);
+      targets.push(target);
+    }
     this.flyoverAnim = {
-      curve: new THREE.CatmullRomCurve3([p0, p1, p2]),
-      lookCurve: new THREE.CatmullRomCurve3([look0, look1, look1.clone()]),
+      curve: new THREE.CatmullRomCurve3(positions),
+      lookCurve: new THREE.CatmullRomCurve3(targets),
       startTime: performance.now(),
       duration: 13600,
     };
@@ -1712,7 +1755,7 @@ export class GolfScene {
     }
     const key = this.daylight.key;
     const shadows = this.daylight.sunlight;
-    this.shadowTrees.visible = shadows;
+    this.shadowTrees.visible = this.terrainUniforms.uSimMode.value > .5;
     if (key.castShadow !== shadows) {
       key.castShadow = shadows;
       this.terrainMat.needsUpdate = true;
@@ -1732,6 +1775,8 @@ export class GolfScene {
   public dispose() {
     document.body.classList.remove('map-touch');
     this.daylight.dispose();
+    this.teeMaterial.dispose();
+    this.teeMarker.dispose();
     for (const tree of this.shadowTrees.children as THREE.InstancedMesh[]) {
       tree.geometry.dispose();
       (tree.material as THREE.Material).dispose();

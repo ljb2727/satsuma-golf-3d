@@ -25,3 +25,15 @@ for layer,z,ext in [('dem_png',14,'png'),('std',16,'png'),('seamlessphoto',17,'j
    jobs.append((f'{layer}-{x}-{y}.{ext}',f'https://cyberjapandata.gsi.go.jp/xyz/{layer}/{z}/{x}/{y}.{ext}'))
 with ThreadPoolExecutor(5) as pool:list(pool.map(get,jobs))
 
+
+# Request only tiles intersecting the 2x crop, not the entire parent mosaic.
+jobs = []
+for x in range(226461,226474):
+ for y in range(105662,105675):
+  jobs.append((f'seamlessphoto-{x}-{y}.jpg',
+               f'https://cyberjapandata.gsi.go.jp/xyz/seamlessphoto/18/{x}/{y}.jpg'))
+with ThreadPoolExecutor(5) as pool:
+ list(pool.map(get,jobs))
+missing=[name for name,_ in jobs if not (cache/name).exists()]
+if missing:
+ raise RuntimeError(f'{len(missing)} missing z18 tiles; retry download')

@@ -1076,16 +1076,12 @@ body.sky-facing #scene-canvas { pointer-events:none; }
 #intro footer { margin-top:20px; color:#aac0b9; font-size:12px }
 #intro footer a { color:inherit }
 .resort-link { display:inline-block; font-size:12px; color:#97eaca; margin-bottom:6px; text-decoration:none }
-.akamizu .course-tabs { grid-template-columns:34px 1fr 1.2fr 1.45fr 1.2fr; gap:1px }
+.akamizu .course-tabs { grid-template-columns:34px 1fr 1.2fr 1.45fr; gap:1px }
 .akamizu .tab-btn { padding-inline:0 }
 @media(max-width:720px) {
   .destinations { grid-template-columns:1fr; gap:14px }
   .destinations a { min-height:clamp(190px,31vh,300px) }
   #intro h1 { margin-bottom:20px }
-}
-.round-select {
-  margin-top:6px; padding:6px 8px; font-size:12px; width:100%;
-  background:#103b33; color:#e6fff5; border:1px solid #70cba384; border-radius:7px;
 }
 
 .settings-panel small a { color:#97eaca }

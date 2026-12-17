@@ -18,3 +18,5 @@ data/our_*.jpg
 data/sim_aligned.jpg
 data/real_aligned.jpg
 캡처.PNG
+
+scripts/__pycache__/

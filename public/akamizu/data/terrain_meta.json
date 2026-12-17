@@ -11,8 +11,8 @@
   "maxLon": 131.01372241973877,
   "widthMeters": 1503.9780221826725,
   "depthMeters": 1604.2432236615173,
-  "gridWidth": 301,
-  "gridHeight": 321,
+  "gridWidth": 601,
+  "gridHeight": 641,
   "minElev": 474.485,
   "maxElev": 568.9300000000001
 }

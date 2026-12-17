@@ -1,5 +1,5 @@
 import { trackEvent } from './firebase';
-import { HOLES, HoleInfo, isAkamizu, round, rounds } from './data/holes';
+import { HOLES, HoleInfo, isAkamizu } from './data/holes';
 import { GolfScene, MapLayer } from './scene/GolfScene';
 
 const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement;
@@ -59,19 +59,10 @@ if (isAkamizu) {
 
   document.querySelector('.brand-title')!.textContent = title;
   document.querySelector('.brand-badge')!.textContent = `KUMAMOTO · ${HOLES.length} HOLES · PAR ${totalPar}`;
-  document.querySelector('.brand-sub')!.textContent = '赤水ゴルフリゾート · 운영 18홀 · 가이린 휴장';
-  document.querySelector('[data-layer="aerial"]')!.textContent = '실사';
+  document.querySelector('.brand-sub')!.textContent = '赤水ゴルフリゾート · 기지마 / 나카다케';
+  document.querySelector('[data-layer="aerial"]')!.textContent = '실사 3K';
   chkOsm.closest('label')!.style.display = 'none';
   document.querySelector('#btn-play-tour')!.setAttribute('title',`${HOLES.length}홀 미리보기`);
-  for (const parent of ['.brand-header > div','.settings-panel']) {
-    const select = document.createElement('select');
-    select.className = 'round-select';
-    select.setAttribute('aria-label','아카미즈 코스 조합');
-    for (const item of rounds) select.add(new Option(item.label,item.id));
-    select.value = round.id;
-    select.onchange = () => location.assign('?resort=akamizu&round='+select.value);
-    document.querySelector(parent)!.append(select);
-  }
   document.querySelectorAll('.tab-btn:not([data-tab="overview"])').forEach(el => el.remove());
   for (const course of new Set(HOLES.map(h=>h.course))) {
     const button = document.createElement('button');
@@ -82,9 +73,8 @@ if (isAkamizu) {
   }
   document.querySelector('.settings-panel')!.insertAdjacentHTML('beforeend',
     `<small>홀 경로는 추정치입니다. 현장 거리와 다를 수 있습니다.<br>
-      <a href="https://atsumaru-golf-aso.jp/aso/course.html" target="_blank" rel="noopener">공식 코스 안내</a> ·
-      <a href="https://booking.gora.golf.rakuten.co.jp/guide/course_info/disp/c_id/430003/" target="_blank" rel="noopener">스코어카드</a> ·
-      <a href="https://greenon.jp/course_detail/show_course.php?course=43004&amp;type=all" target="_blank" rel="noopener">가이린 기록</a><br>
+      <a href="https://www.akamizu.jp/course.asp" target="_blank" rel="noopener">공식 코스 안내</a> ·
+      <a href="https://booking.gora.golf.rakuten.co.jp/guide/course_info/disp/c_id/430003/" target="_blank" rel="noopener">스코어카드</a><br>
       일본 국토지리원 항공사진·지형도·표고 자료 가공</small>`);
 }
 let elevationRange = '';
@@ -227,7 +217,7 @@ function updateDetailCard(hole: HoleInfo | null) {
     metricBlue.textContent = `${totalBackYds.toLocaleString()} yd`;
     metricWhite.textContent = `${totalRegYds.toLocaleString()} yd`;
     metricElev.textContent = elevationRange;
-    detailDesc.textContent = isAkamizu ? round.courses.map((c,i) => `${c}${c==='가이린'?'(휴장)':''} ${i*9+1}–${i*9+9}`).join(' · ') + '. 홀 경로는 항공사진 기준 추정치입니다.' : '사츠마 골프 & 온천 리조트는 숲과 연못을 따라 펼쳐지는 18홀 파72 코스입니다.';
+    detailDesc.textContent = isAkamizu ? '기지마 1–9번 · 나카다케 10–18번. 홀 경로는 항공사진 기준 추정치입니다.' : '파72 · 골드 6,170 yd · 레드 5,748 yd. 경로와 지형 세부 형상은 추정치입니다.';
     btnPrevHole.disabled = true;
     btnNextHole.disabled = false;
     btnFlyover.textContent = '✈ 1번홀 플라이오버';
@@ -238,13 +228,13 @@ function updateDetailCard(hole: HoleInfo | null) {
   const sign = delta >= 0 ? '+' : '';
   const slopeArrow = delta >= 1.5 ? '▲' : delta <= -1.5 ? '▼' : '—';
 
-  detailCourseTag.textContent = `${hole.course} COURSE · HOLE ${isAkamizu ? (hole.number-1)%9+1 : hole.number}${hole.course==='가이린'?' · 휴장':''}`;
-  detailTitle.textContent = isAkamizu ? `${hole.course} ${(hole.number-1)%9+1}번${hole.course==='가이린'?' · 휴장':''}` : `${hole.number}번 홀`;
+  detailCourseTag.textContent = `${hole.course} COURSE · HOLE ${hole.number}`;
+  detailTitle.textContent = isAkamizu ? `${hole.course} ${hole.number}번` : `${hole.number}번 홀`;
   detailParBadge.textContent = `PAR ${hole.par}`;
   metricBlue.textContent = `${hole.blueYds} yd`;
   metricWhite.textContent = `${hole.whiteYds} yd`;
   metricElev.textContent = `${sign}${delta.toFixed(1)}m ${slopeArrow}`;
-  detailDesc.textContent = (isAkamizu ? (hole.course === '가이린' ? '휴장 · 과거 기록 · 경로 추정 / ' : '경로 추정 / ') : '') + hole.tip;
+  detailDesc.textContent = (isAkamizu ? `프런트 티 ${hole.frontYds} yd · 경로 추정 / ` : `골드 ${hole.goldYds} yd · 레드 ${hole.redYds} yd · HDCP ${hole.handicap} / `) + hole.tip;
 
   btnPrevHole.disabled = hole.number <= 1;
   btnNextHole.disabled = hole.number >= HOLES.length;
@@ -267,7 +257,7 @@ function selectHole(holeNum: number | null, automatic = false) {
   renderQuickStrip();
   const h = holeNum ? HOLES.find((x) => x.number === holeNum) ?? null : null;
   updateDetailCard(h);
-  if (!automatic) trackEvent('select_hole', { resort: title, round: isAkamizu ? round.id : 'all', hole: holeNum ?? 0 });
+  if (!automatic) trackEvent('select_hole', { resort: title, round: isAkamizu ? 'kishimanakadake' : 'all', hole: holeNum ?? 0 });
 }
 
 // Tabs
