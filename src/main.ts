@@ -249,8 +249,7 @@ function updateDetailCard(hole: HoleInfo | null) {
   metricBlue.textContent = `${hole.blueYds} yd`;
   metricWhite.textContent = `${hole.whiteYds} yd`;
   metricElev.textContent = `${sign}${delta.toFixed(1)}m ${slopeArrow}`;
-  const front = hole.frontYds ? `프런트 티 ${hole.frontYds} yd · ` : '';
-  detailDesc.textContent = (isAkamizu ? front + '경로 추정 / ' : `골드 ${hole.goldYds} yd · 레드 ${hole.redYds} yd · HDCP ${hole.handicap} / `) + hole.tip;
+  detailDesc.textContent = hole.tip;
 
   btnPrevHole.disabled = hole.number <= 1;
   btnNextHole.disabled = hole.number >= HOLES.length;
