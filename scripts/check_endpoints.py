@@ -30,7 +30,13 @@ for aka in (True, False):
         for x,y in SAND:
             assert sand[2*y-12:2*y+13,2*x-12:2*x+13].any(), (x,y)
         print(len(GREENS), 'greens,',len(SAND),'bunkers,',len(PONDS),'ponds')
-    gray = cv2.cvtColor(aerial, cv2.COLOR_BGR2GRAY)
+    # Akamizu's display grade darkens the tee approach on hole 10.
+    # Run the original brightness threshold on the source used for classification.
+    if aka and (out / 'akamizu/seamlessphoto-226461-105662.jpg').exists():
+        from akamizu_source import source_photo
+        gray = cv2.cvtColor(source_photo(), cv2.COLOR_RGB2GRAY)
+    else:
+        gray = cv2.cvtColor(aerial, cv2.COLOR_BGR2GRAY)
     size = np.array(gray.shape[::-1])
     scale = (1500*1.002652 if aka else 2074.88)/size[0]
     tiles = []
@@ -50,6 +56,8 @@ for aka in (True, False):
                 assert mask[my,mx,1]>180, (name,i,'pin outside green')
             else:
                 assert mask[my,mx,2]<100 and mask[my,mx,1]<100, (name,i,'tee overlaps sand or green')
+                if aka:
+                    assert mask[my,mx,0] > 127, (name, i, 'missing tee pad')
             tile = cv2.getRectSubPix(aerial, (143,143),tuple(map(float, center)))
             if k == 0:
                 cv2.polylines(tile,[pixels-np.rint(center).astype('i')+71],False,(0,220,255),1)

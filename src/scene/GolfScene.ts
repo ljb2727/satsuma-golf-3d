@@ -318,9 +318,9 @@ export class GolfScene {
     const [metaRes, hmRes, surfaceRes, osmRes, pondsRes] = await Promise.all([
       fetch(`${base}/data/terrain_meta.json`),
       fetch(`${base}/data/heightmap.bin`),
-      fetch(`${base}/data/surface.bin`),
+      fetch(`${base}/data/surface.bin${isAkamizu ? '?v=aa68472c' : ''}`),
       isAkamizu ? null : fetch('./data/osm_features.json'),
-      fetch(`${base}/data/ponds.json`),
+      fetch(`${base}/data/ponds.json${isAkamizu ? '?v=27' : ''}`),
     ]);
 
     this.meta = await metaRes.json();
@@ -335,8 +335,8 @@ export class GolfScene {
     onStatus?.('코스 텍스처 로드 중...');
     const loader = new THREE.TextureLoader();
     const [splat, aerial, topo, elevation] = await Promise.all([
-      loader.loadAsync(`${base}/textures/splat_mask.png`),
-      loader.loadAsync(`${base}/textures/aerial.jpg${isAkamizu ? "?v=a5cdc997" : ""}`),
+      loader.loadAsync(`${base}/textures/splat_mask.png${isAkamizu ? '?v=60a9e57b' : ''}`),
+      loader.loadAsync(`${base}/textures/aerial.jpg${isAkamizu ? '?v=7b517cdc' : ''}`),
       loader.loadAsync(`${base}/textures/topo.jpg`),
       loader.loadAsync(`${base}/textures/elevation.jpg`),
     ]);

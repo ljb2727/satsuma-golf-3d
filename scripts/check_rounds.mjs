@@ -33,10 +33,10 @@ function checkClearance(resort, holes) {
  console.log(resort,rows.length/5,'trees checked');
 }
 for (const [resort,id,n,back,reg] of [
- ['akamizu','all',18,7078,6616],
+ ['akamizu','all',27,10206,9615],
  ['akamizu','kishimanakadake',18,7078,6616],
- ['akamizu','kishimagairin',18,7078,6616],
- ['akamizu','gairinnakadake',18,7078,6616],
+ ['akamizu','kishimagairin',18,6679,6303],
+ ['akamizu','gairinnakadake',18,6655,6311],
  ['satsuma','all',18,6961,6510]
 ]) {
  const mod={exports:{}};
@@ -54,8 +54,8 @@ for (const [resort,id,n,back,reg] of [
  }
  holes.forEach((h,i)=>{
   if(resort==='akamizu') {
-   assert.ok(h.frontYds>0);
-   assert.equal(h.course,i<9?'기지마':'나카다케');
+   if(h.course!=='가이린') assert.ok(h.frontYds>0);
+   assert.equal(h.course,mod.exports.round.courses[Math.floor(i/9)]);
   }
   assert.equal(h.number,i+1);
   assert.deepEqual(h.tee,h.waypoints[0]);

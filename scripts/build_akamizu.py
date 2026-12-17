@@ -1,21 +1,14 @@
 ﻿from pathlib import Path
 from PIL import Image
 import numpy as np, cv2, math, json
-cache=Path('data/hires/akamizu')
+from akamizu_source import mosaic, source_photo
 root=Path('public/akamizu')
 data=root/'data'
 tex=root/'textures'
 for folder in [data,tex]:folder.mkdir(parents=True,exist_ok=True)
-def mosaic(layer,x,y,n,ext):
- return np.vstack([np.hstack([np.asarray(Image.open(cache/f'{layer}-{i}-{j}.{ext}').convert('RGB')) for i in range(x,x+n)]) for j in range(y,y+n)])
 # Local pixel origin in the GSI z17 mosaic, north up.
 a=mosaic('seamlessphoto',113230,52828,10,'jpg')[780:2380,200:1700]
-# Same bounds at z18. Retain z17 for the tree sampling grid.
-left = 2*200 - 256
-top = 2*780 - 6*256
-photo = mosaic('seamlessphoto',226461,105662,13,'jpg')[top:top+3200,left:left+3000]
-assert photo.shape == (3200,3000,3)
-Image.fromarray(photo).save(tex/'aerial.jpg',quality=96,subsampling=0,optimize=True)
+photo = source_photo()
 Image.fromarray(mosaic('std',56615,26414,5,'png')[390:1190,100:850]).save(tex/'topo.jpg',quality=95)
 r,g,b=mosaic('dem_png',14153,6603,2,'png').astype(float).transpose(2,0,1)
 dem=(r*65536+g*256+b)*.01
@@ -37,7 +30,7 @@ print(meta)
 import re
 routes=(Path('src/data/akamizu.ts')).read_text(encoding='utf8')
 paths=[np.array(json.loads(raw),np.int32) for raw in re.findall(r'\[\[\d+.*?\]\]',routes)]
-assert len(paths)==18
+assert len(paths)==27
 from akamizu_features import GREENS, PONDS, bunkers, raster
 shape=photo.shape[:2]
 greens=raster(shape,GREENS)
@@ -65,9 +58,12 @@ small=stats[:,cv2.CC_STAT_AREA]<90
 small[0]=False
 flecks=cv2.dilate(small[labels].astype('uint8'),np.ones((7,7),'uint8'))
 mask[flecks>0,2]=0
-Image.fromarray(mask).save(tex/'splat_mask.png')
+# Keep the photographic colour calibration independent of the simulator layers.
 from akamizu_color import export_aerial
 export_aerial(photo, mask, water, tex)
+from akamizu_simulator import build_mask
+sim = build_mask(photo, paths, greens, water, mask[:, :, 2])
+Image.fromarray(sim).save(tex/'splat_mask.png')
 # Preserve the existing tree sample grid, excluding crowns near mapped features.
 clear=cv2.dilate(greens | sand | water,cv2.getStructuringElement(cv2.MORPH_ELLIPSE,(27,27)))
 R,G,B=a.transpose(2,0,1)

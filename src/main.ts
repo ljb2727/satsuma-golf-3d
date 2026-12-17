@@ -1,5 +1,5 @@
 import { trackEvent } from './firebase';
-import { HOLES, HoleInfo, isAkamizu } from './data/holes';
+import { HOLES, HoleInfo, isAkamizu, round, rounds } from './data/holes';
 import { GolfScene, MapLayer } from './scene/GolfScene';
 
 const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement;
@@ -59,7 +59,20 @@ if (isAkamizu) {
 
   document.querySelector('.brand-title')!.textContent = title;
   document.querySelector('.brand-badge')!.textContent = `KUMAMOTO · ${HOLES.length} HOLES · PAR ${totalPar}`;
-  document.querySelector('.brand-sub')!.textContent = '赤水ゴルフリゾート · 기지마 / 나카다케';
+  document.querySelector('.brand-sub')!.textContent = round.courses.join(' / ');
+  for (const parent of ['.brand-header > div', '.settings-panel']) {
+    const select = document.createElement('select');
+    select.className = 'round-select';
+    select.setAttribute('aria-label','아카미즈 코스 조합');
+    for (const item of rounds) select.add(new Option(item.label,item.id));
+    select.value = round.id;
+    select.onchange = () => {
+      const url = new URL(location.href);
+      url.searchParams.set('round', select.value);
+      location.assign(url);
+    };
+    document.querySelector(parent)!.append(select);
+  }
   document.querySelector('[data-layer="aerial"]')!.textContent = '실사 3K';
   chkOsm.closest('label')!.style.display = 'none';
   document.querySelector('#btn-play-tour')!.setAttribute('title',`${HOLES.length}홀 미리보기`);
@@ -217,7 +230,9 @@ function updateDetailCard(hole: HoleInfo | null) {
     metricBlue.textContent = `${totalBackYds.toLocaleString()} yd`;
     metricWhite.textContent = `${totalRegYds.toLocaleString()} yd`;
     metricElev.textContent = elevationRange;
-    detailDesc.textContent = isAkamizu ? '기지마 1–9번 · 나카다케 10–18번. 홀 경로는 항공사진 기준 추정치입니다.' : '파72 · 골드 6,170 yd · 레드 5,748 yd. 경로와 지형 세부 형상은 추정치입니다.';
+    detailDesc.textContent = isAkamizu
+      ? round.courses.map((name,i) => `${name} ${i*9+1}–${i*9+9}번`).join(' · ') + '. 홀 경로는 항공사진 기준 추정치입니다.'
+      : '파72 · 골드 6,170 yd · 레드 5,748 yd. 경로와 지형 세부 형상은 추정치입니다.';
     btnPrevHole.disabled = true;
     btnNextHole.disabled = false;
     btnFlyover.textContent = '✈ 1번홀 플라이오버';
@@ -234,7 +249,8 @@ function updateDetailCard(hole: HoleInfo | null) {
   metricBlue.textContent = `${hole.blueYds} yd`;
   metricWhite.textContent = `${hole.whiteYds} yd`;
   metricElev.textContent = `${sign}${delta.toFixed(1)}m ${slopeArrow}`;
-  detailDesc.textContent = (isAkamizu ? `프런트 티 ${hole.frontYds} yd · 경로 추정 / ` : `골드 ${hole.goldYds} yd · 레드 ${hole.redYds} yd · HDCP ${hole.handicap} / `) + hole.tip;
+  const front = hole.frontYds ? `프런트 티 ${hole.frontYds} yd · ` : '';
+  detailDesc.textContent = (isAkamizu ? front + '경로 추정 / ' : `골드 ${hole.goldYds} yd · 레드 ${hole.redYds} yd · HDCP ${hole.handicap} / `) + hole.tip;
 
   btnPrevHole.disabled = hole.number <= 1;
   btnNextHole.disabled = hole.number >= HOLES.length;
@@ -257,7 +273,7 @@ function selectHole(holeNum: number | null, automatic = false) {
   renderQuickStrip();
   const h = holeNum ? HOLES.find((x) => x.number === holeNum) ?? null : null;
   updateDetailCard(h);
-  if (!automatic) trackEvent('select_hole', { resort: title, round: isAkamizu ? 'kishimanakadake' : 'all', hole: holeNum ?? 0 });
+  if (!automatic) trackEvent('select_hole', { resort: title, round: isAkamizu ? round.id : 'all', hole: holeNum ?? 0 });
 }
 
 // Tabs

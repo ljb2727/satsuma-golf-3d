@@ -16,7 +16,7 @@ def paths_for(aka):
     source = Path('src/data/' + ('akamizu.ts' if aka else 'holes.ts')).read_text('utf8')
     pattern = r'\[\[\d+.*?\]\]' if aka else r'waypoints: (\[\[.*?\]\])'
     paths = [np.array(json.loads(s), float) for s in re.findall(pattern, source)]
-    assert len(paths) == 18
+    assert len(paths) == (27 if aka else 18)
     return [(p - [750, 800]) * 1.002652 for p in paths] if aka else paths
 
 

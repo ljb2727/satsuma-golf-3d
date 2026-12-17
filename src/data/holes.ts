@@ -1,7 +1,7 @@
 import { akamizuHoles } from './akamizu';
 export interface HoleInfo {
   number: number;
-  course: 'OUT' | 'IN' | '기지마' | '나카다케';
+  course: 'OUT' | 'IN' | '기지마' | '나카다케' | '가이린';
   par: number;
   blueYds: number;
   whiteYds: number;
@@ -262,4 +262,15 @@ const satsumaHoles: HoleInfo[] = [
 ];
 
 export const isAkamizu = new URLSearchParams(location.search).get('resort') === 'akamizu';
-export const HOLES = isAkamizu ? akamizuHoles : satsumaHoles;
+export const rounds = [
+  {id:'all', label:'전체 27홀', courses:['기지마','나카다케','가이린']},
+  {id:'kishimanakadake', label:'기지마 → 나카다케', courses:['기지마','나카다케']},
+  {id:'kishimagairin', label:'기지마 → 가이린', courses:['기지마','가이린']},
+  {id:'gairinnakadake', label:'가이린 → 나카다케', courses:['가이린','나카다케']},
+];
+const roundId = new URLSearchParams(location.search).get('round');
+export const round = rounds.find(r => r.id === roundId) ?? rounds[0];
+export const HOLES = isAkamizu
+  ? round.courses.flatMap(course => akamizuHoles.filter(h => h.course === course))
+      .map((h,i) => ({...h,number:i+1}))
+  : satsumaHoles;
