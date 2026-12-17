@@ -827,6 +827,11 @@ export class GolfScene {
       // Hole badges are only displayed in overview mode.
       if (hole.number === 1) labelEl.classList.add('hole-hint');
       labelEl.dataset.hole = String(hole.number);
+      // A badge sits above the canvas and would otherwise swallow wheel zoom.
+      labelEl.addEventListener('wheel', event => {
+        event.preventDefault();
+        this.canvas.dispatchEvent(new WheelEvent('wheel', event));
+      }, { passive: false });
       labelEl.textContent = String(hole.number);
       labelEl.title = (isAkamizu ? hole.course + ' · ' : '') + `${hole.number}번 홀 (Par ${hole.par} · ${hole.blueYds} yds)`;
       labelEl.addEventListener('click', (e) => {
@@ -1141,11 +1146,11 @@ export class GolfScene {
   }
 
   public flyToOverview(animate = true) {
-    this.forest.setFramingDistance(0);
     this.stopFlyover();
     if (isAkamizu) {
       const target = new THREE.Vector3(window.innerWidth > 768 ? -220 : 0, this.sampleWorldY(0,0), 85);
       const distance = Math.min(5100, Math.max(2250, (window.innerWidth > 768 ? 2690 : 2080) / this.camera.aspect));
+      this.forest.setOverviewDistance(distance);
       const pos = new THREE.Vector3(0,1,this.is2DMode ? .001 : .48).normalize().multiplyScalar(distance).add(target);
       if (animate) this.startCameraAnim(pos,target,950);
       else {
@@ -1158,6 +1163,7 @@ export class GolfScene {
     if (this.is2DMode) {
       const endPos = new THREE.Vector3(-185, 140 + 1580 / Math.min(1, this.camera.aspect), 37);
       const endTarget = new THREE.Vector3(-185, 140, 35);
+      this.forest.setOverviewDistance(endPos.distanceTo(endTarget));
       if (animate) this.startCameraAnim(endPos, endTarget, 950);
       else {
         this.camera.position.copy(endPos);
@@ -1172,6 +1178,7 @@ export class GolfScene {
     if (this.camera.aspect < 1) endPos.set(-235, 1100, 460);
     const fit = Math.max(1, 1.5 / this.camera.aspect);
     endPos.sub(endTarget).multiplyScalar(fit).add(endTarget);
+    this.forest.setOverviewDistance(endPos.distanceTo(endTarget));
     if (animate) {
       this.startCameraAnim(endPos, endTarget, 1050);
     } else {

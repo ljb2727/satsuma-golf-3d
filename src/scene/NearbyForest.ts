@@ -63,14 +63,23 @@ export class NearbyForest {
   private lastFocus=new THREE.Vector3();
   private lastZoom=-1;
   private fullSizeDistance=650;
+  private hiddenDistance=850;
   private fade=0;
 
   get shadowWeight() { return this.group.visible ? this.fade : 0; }
+
+  setOverviewDistance(distance:number) {
+    // Fit the fade interval to each course's initial framing, including portrait views.
+    this.fullSizeDistance=distance*.60;
+    this.hiddenDistance=distance*.80;
+    this.invalidate();
+  }
 
   setFramingDistance(distance:number) {
     // Long holes and portrait views need a wider initial framing. Only fade
     // after the user zooms out beyond that framing, with a little headroom.
     this.fullSizeDistance=Math.max(650, distance*1.1);
+    this.hiddenDistance=this.fullSizeDistance+Math.max(200,this.fullSizeDistance*.25);
     this.invalidate();
   }
   private lastAspect=0;
@@ -106,7 +115,7 @@ export class NearbyForest {
 
   update(camera:THREE.PerspectiveCamera, focus:THREE.Vector3, enabled:boolean, now:number) {
     const zoom=camera.position.distanceTo(focus);
-    const end=this.fullSizeDistance+Math.max(200,this.fullSizeDistance*.25);
+    const end=this.hiddenDistance;
     if (!enabled || zoom>=end) {
       const changed=this.group.visible;
       this.group.visible=false;
