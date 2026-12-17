@@ -20,6 +20,7 @@ function body(position: {azimuth: number; altitude: number}) {
 
 export class Daylight {
   readonly key = new THREE.DirectionalLight(0xffffff, 1.55);
+  readonly lightOffset = new THREE.Vector3(600, 1400, 750);
   readonly ambient = new THREE.HemisphereLight(0xeef7ff, 0x324d34, 1.15);
   readonly relief = new THREE.Vector3(0.65, 0.55, 0.65);
   readonly sky = {
@@ -64,7 +65,7 @@ export class Daylight {
   }
 
   constructor() {
-    this.key.position.set(600, 1400, 750);
+    this.key.position.copy(this.lightOffset);
     const shadow = this.key.shadow;
     shadow.mapSize.set(2048, 2048);
     Object.assign(shadow.camera, {left:-1000, right:1000, bottom:-1000, top:1000, near:10, far:3300});
@@ -114,7 +115,7 @@ export class Daylight {
       this.sky.horizonColor.value.set(0x283454).lerp(new THREE.Color(0xffad74),day)
         .lerp(new THREE.Color(0xc4dceb),high);
       const light = sun.alt >= 0 ? sun : moon;
-      this.key.position.copy(light.dir).multiplyScalar(1800);
+      this.lightOffset.copy(light.dir).multiplyScalar(1800);
       this.key.color.set(sun.alt >= 0 ? 0xffab64 : 0xadcaff).lerp(new THREE.Color(0xffffff), high);
       this.key.intensity = sun.alt >= 0 ? 0.75 + high : Math.max(0, moon.dir.y)*0.55;
       this.ambient.intensity = 0.65 + 0.5*day;
@@ -133,7 +134,7 @@ export class Daylight {
         this.sky.topColor.value.set(0x2568a6);
         this.sky.horizonColor.value.set(0xc4dceb);
         this.selectView('course');
-        this.key.position.set(600,1400,750);
+        this.lightOffset.set(600,1400,750);
         this.key.color.set(0xffffff);
         this.key.intensity = 1.55;
         this.ambient.intensity = 1.15;

@@ -33,7 +33,9 @@ export function projectShade(meta: TerrainMeta, heights: Float32Array, canopy: U
 }
 
 export class CourseShade {
-  private readonly canopy: Uint8Array;
+  readonly canopy: Uint8Array;
+  private readonly bare: Uint8Array;
+  private readonly layer: Uint8Array;
   private readonly horizon: Float32Array;
   private readonly pixels: Uint8Array<ArrayBuffer>;
   private readonly last = new THREE.Vector3();
@@ -55,8 +57,10 @@ export class CourseShade {
       if (g < 140 && g > r+14 && g > b-12) this.canopy[i] = 9;
     }
     this.horizon = new Float32Array(w*h);
-    this.pixels = new Uint8Array(w*h);
-    this.texture = new THREE.DataTexture(this.pixels, w, h, THREE.RedFormat);
+    this.bare = new Uint8Array(w*h);
+    this.layer = new Uint8Array(w*h);
+    this.pixels = new Uint8Array(w*h*2);
+    this.texture = new THREE.DataTexture(this.pixels, w, h, THREE.RGFormat);
     this.texture.flipY = true;
     this.texture.magFilter = this.texture.minFilter = THREE.LinearFilter;
     this.texture.needsUpdate = true;
@@ -70,7 +74,12 @@ export class CourseShade {
       this.nextUpdate = 0;
     } else {
       if (now < this.nextUpdate || this.last.distanceToSquared(sun) < 1e-10) return;
-      projectShade(this.meta, this.heights, this.canopy, sun, this.horizon, this.pixels);
+      // Separate terrain from estimated woodland so actual 3D crowns don't
+      // cast a second dark shadow on top of their own approximations.
+      projectShade(this.meta, this.heights, this.canopy, sun, this.horizon, this.layer);
+      for (let i=0; i<this.layer.length; i++) this.pixels[2*i] = this.layer[i];
+      projectShade(this.meta, this.heights, this.bare, sun, this.horizon, this.layer);
+      for (let i=0; i<this.layer.length; i++) this.pixels[2*i+1] = this.layer[i];
       this.last.copy(sun);
       this.nextUpdate = now + 100;
     }

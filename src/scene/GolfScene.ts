@@ -1,4 +1,5 @@
 import { CourseShade } from './CourseShade';
+import { NearbyForest } from './NearbyForest';
 import { TerrainTiles } from './TerrainTiles';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
@@ -117,6 +118,9 @@ export class GolfScene {
   private aerialMat?: THREE.MeshBasicMaterial;
   private terrainMat!: THREE.MeshStandardMaterial;
   private shade!: CourseShade;
+  private forest!: NearbyForest;
+  private forestWeight = {value: 0};
+  private shadowDirection = new THREE.Vector3();
   private autoQuality = true;
   private pixelCap = 1;
   private frameTotal = 0;
@@ -203,7 +207,8 @@ export class GolfScene {
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
-    this.renderer.shadowMap.enabled = !lowPower;
+    this.renderer.shadowMap.enabled = true;
+    if (lowPower) this.daylight.key.shadow.mapSize.set(1024,1024);
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     this.scene = new THREE.Scene();
@@ -309,7 +314,7 @@ export class GolfScene {
     });
     this.scene.add(new THREE.Mesh(skyGeo, skyMat));
 
-    this.scene.add(this.daylight.ambient, this.daylight.key);
+    this.scene.add(this.daylight.ambient, this.daylight.key, this.daylight.key.target);
   }
 
   public async init(onStatus?: (msg: string) => void): Promise<TerrainMeta> {
@@ -355,6 +360,10 @@ export class GolfScene {
 
     onStatus?.(`3D 코스 지형 및 ${HOLES.length}홀 야디지 가이드 구성 중...`);
     this.buildTerrain();
+    const capacity = this.lowPower ? 2000 : new URLSearchParams(location.search).get('quality') === 'high' ? 10000 : 5000;
+    this.forest = new NearbyForest(this.meta, this.shade.canopy, HOLES, splat.image,
+      this.pondsData, (x,z) => this.sampleWorldY(x,z), capacity);
+    this.scene.add(this.forest.group);
     this.createPad();
     this.buildPonds();
     this.buildOsmFeatures();
@@ -424,6 +433,8 @@ export class GolfScene {
     this.shade = new CourseShade(this.meta, this.surfaceData, this.textures.aerial.image);
     this.terrainMat.onBeforeCompile = (shader) => {
       shader.uniforms.uShade = { value: this.shade.texture };
+      shader.uniforms.uForestFocus = { value: this.controls.target };
+      shader.uniforms.uForestWeight = this.forestWeight;
       shader.uniforms.uSplatMap = this.terrainUniforms.uSplatMap;
       shader.uniforms.uSimMode = this.terrainUniforms.uSimMode;
       shader.uniforms.uDetailScale = this.detailScale;
@@ -450,6 +461,8 @@ export class GolfScene {
           `#include <common>
            uniform sampler2D uSplatMap;
            uniform sampler2D uShade;
+           uniform vec3 uForestFocus;
+           uniform float uForestWeight;
            uniform float uSimMode;
            uniform float uDetailScale;
            uniform float uOverlayRange;
@@ -557,7 +570,9 @@ export class GolfScene {
              diffuseColor.rgb = mix(photoCol, courseCol * shade * shadowTint, inCourse * overlay);
              simRoughnessOverride = mix(0.86, simRoughnessOverride, overlay);
              }
-             diffuseColor.rgb *= 1.0 - 0.54 * texture2D(uShade, vSimUv).r;
+             vec2 shadeLayers = texture2D(uShade, vSimUv).rg;
+             float localTrees = uForestWeight * (1.0 - smoothstep(90.0,350.0,distance(wp,uForestFocus.xz)));
+             diffuseColor.rgb *= 1.0 - 0.54 * mix(shadeLayers.r,shadeLayers.g,localTrees);
            }`
         )
         .replace(
@@ -586,8 +601,6 @@ export class GolfScene {
 
     this.updateTerrainGeometry();
   }
-
-  private lastShadow = -Infinity;
 
   private updateTerrainGeometry() {
     const geo = this.terrainSource.geometry;
@@ -1128,6 +1141,7 @@ export class GolfScene {
   }
 
   public flyToOverview(animate = true) {
+    this.forest.setFramingDistance(0);
     this.stopFlyover();
     if (isAkamizu) {
       const target = new THREE.Vector3(window.innerWidth > 768 ? -220 : 0, this.sampleWorldY(0,0), 85);
@@ -1168,6 +1182,7 @@ export class GolfScene {
   }
 
   private startCameraAnim(endPos: THREE.Vector3, endTarget: THREE.Vector3, duration: number) {
+    if (this.selectedHole !== null) this.forest.setFramingDistance(endPos.distanceTo(endTarget));
     this.cameraAnim = {
       startPos: this.camera.position.clone(),
       endPos,
@@ -1201,6 +1216,7 @@ export class GolfScene {
 
   public setExaggeration(val: number) {
     this.exaggeration = val;
+    this.forest.invalidate();
     this.updateTerrainGeometry();
     this.buildPonds();
     this.buildOsmFeatures();
@@ -1763,18 +1779,6 @@ export class GolfScene {
       if (this.daylight.sky.showBodies.value) this.scene.fog.color.copy(this.daylight.sky.horizonColor.value);
       else this.scene.fog.color.set(0xbcd6e6);
     }
-    const key = this.daylight.key;
-    const shadows = this.terrainMesh.material === this.terrainMat && this.renderer.shadowMap.enabled && this.daylight.sunlight;
-    if (key.castShadow !== shadows) {
-      key.castShadow = shadows;
-      this.terrainMat.needsUpdate = true;
-      this.lastShadow = -Infinity;
-    }
-    key.shadow.autoUpdate = false;
-    if (shadows && now - this.lastShadow > 100) {
-      key.shadow.needsUpdate = true;
-      this.lastShadow = now;
-    }
     const viewCamera = this.daylight.cameraFor(this.camera, this.controls.target);
     viewCamera.updateMatrixWorld();
     if (!this.lastView.equals(viewCamera.matrixWorld)) {
@@ -1789,10 +1793,42 @@ export class GolfScene {
     const range = this.selectedHole === null ? 620 * this.detailScale.value : 1200;
     this.overlayRange.value = THREE.MathUtils.damp(this.overlayRange.value, range, 8, dt);
     this.tiles.update(viewCamera, this.detailScale.value);
+    this.updateForestShadows(viewCamera, now);
     this.renderer.render(this.scene, viewCamera);
     this.daylight.orient(viewCamera, this.controls.getAzimuthalAngle());
     this.updateLabels();
   };
+
+  private updateForestShadows(view: THREE.PerspectiveCamera, now: number) {
+    const focus = this.controls.target;
+    const active = !!this.terrainUniforms.uSimMode.value && view === this.camera;
+    const changed = this.forest.update(view, focus, active, now);
+    const nearby = this.forest.group.visible;
+    const key = this.daylight.key;
+    const daylight = this.daylight.sunlight;
+    const cast = (nearby && !this.daylight.sky.showBodies.value) ||
+      (daylight && this.terrainMesh.material === this.terrainMat && (!this.lowPower || nearby));
+    this.forestWeight.value = cast ? this.forest.shadowWeight : 0;
+    key.shadow.autoUpdate = false;
+    const toggle = key.castShadow !== cast;
+    key.castShadow = cast;
+    const offset = this.daylight.lightOffset;
+    if (!cast) {
+      key.target.position.setScalar(0);
+      key.position.copy(offset);
+      return;
+    }
+    if (!toggle && !changed && this.shadowDirection.equals(offset)) return;
+    this.shadowDirection.copy(offset);
+    if (nearby) key.target.position.copy(focus);
+    else key.target.position.setScalar(0);
+    key.position.copy(offset).add(key.target.position);
+    const extent = nearby ? 460 : 1000;
+    const camera = key.shadow.camera;
+    Object.assign(camera,{left:-extent,right:extent,top:extent,bottom:-extent});
+    camera.updateProjectionMatrix();
+    key.shadow.needsUpdate = true;
+  }
 
   public dispose() {
     document.body.classList.remove('map-touch');
@@ -1800,6 +1836,7 @@ export class GolfScene {
     this.teeMaterial.dispose();
     this.teeMarker.dispose();
     this.shade?.texture.dispose();
+    this.forest?.dispose();
     this.tiles?.geometry.dispose();
     this.terrainSource?.geometry.dispose();
     this.terrainUniforms.uSplatMap.value?.dispose();
