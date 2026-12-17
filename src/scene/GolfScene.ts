@@ -1,3 +1,4 @@
+import { CourseShade } from './CourseShade';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
@@ -39,15 +40,6 @@ interface OsmFeature {
 interface OsmData {
   paths: OsmFeature[];
   streams: OsmFeature[];
-}
-
-interface PondInfo {
-  id: number;
-  waterLevel: number;
-  center: [number, number];
-  area: number;
-  polygon: [number, number][];
-  islands?: [number, number][][];
 }
 
 export interface MeasureResult {
@@ -100,7 +92,6 @@ export class GolfScene {
   private meta!: TerrainMeta;
   private heightData!: Float32Array;
   private surfaceData!: Float32Array;
-  private pondsData: PondInfo[] = [];
   private osmData!: OsmData;
   private exaggeration = 1.35;
   private is2DMode = false;
@@ -108,19 +99,16 @@ export class GolfScene {
   private terrainMesh!: THREE.Mesh;
   private aerialMat?: THREE.MeshBasicMaterial;
   private terrainMat!: THREE.MeshStandardMaterial;
-  private terrainUniforms = {
-    uSplatMap: { value: null as THREE.Texture | null },
-    uSimMode: { value: 1.0 },
-  };
+  private simulatorMat!: THREE.MeshBasicMaterial;
+  private shade!: CourseShade;
+  private autoQuality = true;
+  private pixelCap = 1;
+  private frameTotal = 0;
+  private frameSamples = 0;
+  private lowPower = false;
   private skirtMesh!: THREE.Mesh;
 
-  private textures: Record<'aerial' | 'topo' | 'elevation', THREE.Texture> = {} as Record<
-    'aerial' | 'topo' | 'elevation',
-    THREE.Texture
-  >;
-
-  private pondsGroup = new THREE.Group();
-  private waterMat!: THREE.ShaderMaterial;
+  private textures!: Record<MapLayer, THREE.Texture>;
 
   private osmGroup = new THREE.Group();
   private holesGroup = new THREE.Group();
@@ -177,12 +165,15 @@ export class GolfScene {
     const lowPower = quality === 'low' ||
       (quality !== 'high' && navigator.hardwareConcurrency > 0 && navigator.hardwareConcurrency <= 4);
     const pixelCap = lowPower ? 1 : (window.innerWidth <= 768 ? 2 : 1.5);
+    this.lowPower = lowPower;
+    this.autoQuality = quality !== 'high' && quality !== 'low';
+    this.pixelCap = Math.min(window.devicePixelRatio, pixelCap);
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: !lowPower,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, pixelCap));
+    this.renderer.setPixelRatio(this.pixelCap);
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -212,7 +203,6 @@ export class GolfScene {
     this.setupSkyAndLights();
 
     this.osmGroup.visible = false;
-    this.scene.add(this.pondsGroup);
     this.scene.add(this.osmGroup, this.rings);
     this.scene.add(this.holesGroup);
     this.scene.add(this.activeGuideGroup);
@@ -298,12 +288,11 @@ export class GolfScene {
   public async init(onStatus?: (msg: string) => void): Promise<TerrainMeta> {
     const base = isAkamizu ? './akamizu' : '.';
     onStatus?.('고도 및 코스 데이터를 불러오는 중...');
-    const [metaRes, hmRes, surfaceRes, osmRes, pondsRes] = await Promise.all([
+    const [metaRes, hmRes, surfaceRes, osmRes] = await Promise.all([
       fetch(`${base}/data/terrain_meta.json`),
       fetch(`${base}/data/heightmap.bin`),
       fetch(`${base}/data/surface.bin`),
       isAkamizu ? null : fetch('./data/osm_features.json'),
-      fetch(`${base}/data/ponds.json`),
     ]);
 
     this.meta = await metaRes.json();
@@ -313,33 +302,26 @@ export class GolfScene {
       throw new Error('Invalid course surface grid');
     }
     this.osmData = osmRes ? await osmRes.json() : {paths:[], streams:[]};
-    this.pondsData = pondsRes ? await pondsRes.json() : [];
 
     onStatus?.('코스 텍스처 로드 중...');
     const loader = new THREE.TextureLoader();
-    const [splat, aerial, topo, elevation] = await Promise.all([
-      loader.loadAsync(`${base}/textures/splat_mask.png`),
+    const [simulator, aerial, topo, elevation] = await Promise.all([
+      loader.loadAsync(`${base}/textures/simulator.png`),
       loader.loadAsync(`${base}/textures/aerial.jpg${isAkamizu ? "?v=a5cdc997" : ""}`),
       loader.loadAsync(`${base}/textures/topo.jpg`),
       loader.loadAsync(`${base}/textures/elevation.jpg`),
     ]);
 
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-    splat.anisotropy = maxAniso;
-    splat.wrapS = THREE.ClampToEdgeWrapping;
-    splat.wrapT = THREE.ClampToEdgeWrapping;
-    this.terrainUniforms.uSplatMap.value = splat;
-
-    for (const tex of [aerial, topo, elevation]) {
+    for (const tex of [simulator, aerial, topo, elevation]) {
       tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = maxAniso;
+      tex.anisotropy = this.lowPower ? 1 : maxAniso;
     }
-    this.textures = { aerial, topo, elevation };
+    this.textures = { simulator, aerial, topo, elevation };
 
     onStatus?.(`3D 코스 지형 및 ${HOLES.length}홀 야디지 가이드 구성 중...`);
     this.buildTerrain();
     this.createPad();
-    this.buildPonds();
     this.buildOsmFeatures();
     this.buildHoles();
 
@@ -401,138 +383,19 @@ export class GolfScene {
       metalness: 0.02,
     });
 
-    // Hybrid Simulator HD Shader: combines 0.5m/px z=18 real orthophoto micro-detail
-    // (real tee boxes, cart paths, outer mountains, clubhouse) with lush procedural fairway mowing stripes,
-    // manicured rough, putting green collars, carved silica-sand bunkers, and baked canopy shadows!
-    this.terrainMat.onBeforeCompile = (shader) => {
-      shader.uniforms.uSplatMap = this.terrainUniforms.uSplatMap;
-      shader.uniforms.uSimMode = this.terrainUniforms.uSimMode;
-      shader.uniforms.uReliefDir = {value: this.daylight.relief};
-
-      shader.vertexShader = shader.vertexShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-           varying vec3 vSimWorldPos;
-           varying vec2 vSimUv;`
-        )
-        .replace(
-          '#include <begin_vertex>',
-          `#include <begin_vertex>
-           vSimUv = uv;
-           vSimWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;`
-        );
-
-      shader.fragmentShader = shader.fragmentShader
-        .replace(
-          '#include <common>',
-          `#include <common>
-           uniform sampler2D uSplatMap;
-           uniform float uSimMode;
-           uniform vec3 uReliefDir;
-           varying vec3 vSimWorldPos;
-           varying vec2 vSimUv;
-
-           float simHash(vec2 p) {
-             return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
-           }
-           float simNoise(vec2 p) {
-             vec2 i = floor(p);
-             vec2 f = fract(p);
-             vec2 u = f * f * (3.0 - 2.0 * f);
-             return mix(
-               mix(simHash(i), simHash(i + vec2(1.0, 0.0)), u.x),
-               mix(simHash(i + vec2(0.0, 1.0)), simHash(i + vec2(1.0, 1.0)), u.x),
-               u.y
-             );
-           }`
-        )
-        .replace(
-          '#include <map_fragment>',
-          `#include <map_fragment>
-           float simRoughnessOverride = 0.86;
-           if (uSimMode > 0.5) {
-             vec3 photoCol = diffuseColor.rgb;
-             float photoLum = dot(photoCol, vec3(0.299, 0.587, 0.114));
-             // Preserve real z=18 micro-detail (stacked tee ovals, bunker edges, subtle turf variance)
-             float photoDetail = clamp(photoLum * 1.65 + 0.52, 0.68, 1.28);
-
-             vec4 splat = texture2D(uSplatMap, vSimUv);
-             vec2 wp = vSimWorldPos.xz;
-             float nFine  = simNoise(wp * 1.4);
-             float nBlade = simNoise(wp * 4.8);
-
-             // Outside playable course (splat.a ~ 0.08): keep crisp z=18 real mountain & clubhouse orthophoto!
-             float inCourse = smoothstep(0.10, 0.22, splat.a);
-
-             // Course tree-line shaded forest floor & baked canopy ground shadows (splat.a ~ 0.22..0.38)
-             vec3 colShadedTurf = mix(photoCol * 0.72, vec3(0.075, 0.175, 0.082) * photoDetail, 0.65);
-
-             // Manicured Golf Rough (splat.a ~ 0.66) — rich emerald blended with 28% z=18 photo detail!
-             vec3 procRough = mix(vec3(0.135, 0.305, 0.118), vec3(0.185, 0.385, 0.148), nFine) * (0.94 + 0.12 * nBlade);
-             vec3 colRough  = mix(procRough * photoDetail * 0.92, photoCol, 0.28);
-
-             float wRough = smoothstep(0.40, 0.60, splat.a);
-             float wCart  = smoothstep(0.80, 0.94, splat.a);
-
-             vec3 courseCol = mix(colShadedTurf, colRough, wRough);
-             vec3 colCart   = mix(vec3(0.58, 0.58, 0.55), photoCol, 0.5);
-             courseCol = mix(courseCol, colCart, wCart);
-
-             // Sculpted Fairway + First-Cut Semi-Rough + Criss-Cross Mowing Stripes
-             float fwRaw = splat.r;
-             float semiCut = smoothstep(0.12, 0.38, fwRaw) * (1.0 - smoothstep(0.42, 0.68, fwRaw));
-             courseCol = mix(courseCol, vec3(0.175, 0.395, 0.148) * photoDetail * 0.94, semiCut * 0.8);
-
-             vec2 d1 = vec2(0.866, 0.5);
-             vec2 d2 = vec2(-0.5, 0.866);
-             float s1 = smoothstep(-0.30, 0.30, sin(dot(wp, d1) * 0.56));
-             float s2 = smoothstep(-0.30, 0.30, sin(dot(wp, d2) * 0.56));
-             float stripe = mix(0.5, mix(s1, s2, 0.45), 1.0 - smoothstep(1.0, 4.0, length(fwidth(wp))));
-
-             vec3 procFw = mix(vec3(0.205, 0.475, 0.162), vec3(0.282, 0.578, 0.205), stripe) * (0.95 + 0.10 * nBlade);
-             vec3 colFw  = mix(procFw * clamp(photoDetail, 0.82, 1.15), photoCol, 0.22);
-             float wFw = smoothstep(0.42, 0.68, fwRaw);
-             courseCol = mix(courseCol, colFw, wFw);
-             simRoughnessOverride = mix(simRoughnessOverride, 0.74, wFw);
-
-             // Apron Collar & Bentgrass Putting Green
-             float grRaw = splat.g;
-             float wCollar = smoothstep(0.22, 0.45, grRaw);
-             float wGreen  = smoothstep(0.62, 0.82, grRaw);
-             float gStripe = smoothstep(-0.25, 0.25, sin((wp.x * 0.7 + wp.y * 0.7) * 1.55));
-             gStripe = mix(0.5, gStripe, 1.0 - smoothstep(0.35, 1.5, length(fwidth(wp))));
-             vec3 colGreen = mix(vec3(0.34, 0.71, 0.23), vec3(0.39, 0.77, 0.27), gStripe);
-             courseCol = mix(courseCol, vec3(0.12, 0.35, 0.14), wCollar);
-             courseCol = mix(courseCol, colGreen, wGreen);
-             simRoughnessOverride = mix(simRoughnessOverride, 0.63, wGreen);
-
-             // Carved Silica Sand Bunkers + Rim Lip AO
-             float bkRaw = splat.b;
-             float bkRimAO = smoothstep(0.06, 0.35, bkRaw) * (1.0 - smoothstep(0.35, 0.72, bkRaw));
-             courseCol *= (1.0 - bkRimAO * 0.38);
-             vec3 colSand = mix(vec3(0.79, 0.73, 0.58), vec3(0.91, 0.87, 0.74), nFine);
-             float wBk = smoothstep(0.40, 0.68, bkRaw);
-             courseCol = mix(courseCol, colSand, wBk);
-
-             vec3 slope = normalize(cross(dFdx(vSimWorldPos), dFdy(vSimWorldPos)));
-             float relief = dot(slope, normalize(uReliefDir));
-             float shade = clamp(1.0 + 0.92 * (relief - 0.513), 0.55, 1.34);
-             shade = mix(shade, clamp(shade, 0.86, 1.12), wGreen);
-             vec3 shadowTint = mix(vec3(0.79, 0.9, 1.0), vec3(1.0), smoothstep(0.55, 1.0, shade));
-             diffuseColor.rgb = mix(photoCol, courseCol * shade * shadowTint, inCourse);
-           }`
-        )
-        .replace(
-          '#include <roughnessmap_fragment>',
-          `#include <roughnessmap_fragment>
-           if (uSimMode > 0.5) {
-             roughnessFactor = simRoughnessOverride;
-           }`
-        );
+    // Preserve the supplied illustration and darken only the projected shade.
+    this.shade = new CourseShade(this.meta, this.surfaceData, this.textures.simulator.image);
+    this.simulatorMat = new THREE.MeshBasicMaterial({
+      map: this.textures.simulator, toneMapped: false, fog: false,
+    });
+    this.simulatorMat.onBeforeCompile = shader => {
+      shader.uniforms.uShade = { value: this.shade.texture };
+      shader.fragmentShader = 'uniform sampler2D uShade;\n' + shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        '#include <map_fragment>\n diffuseColor.rgb *= 1.0 - 0.54 * texture2D(uShade, vMapUv).r;'
+      );
     };
-
-    this.terrainMesh = new THREE.Mesh(geo, this.terrainMat);
+    this.terrainMesh = new THREE.Mesh(geo, this.simulatorMat);
     this.terrainMesh.receiveShadow = true;
     this.scene.add(this.terrainMesh);
 
@@ -586,76 +449,6 @@ export class GolfScene {
     skirtGeo.computeVertexNormals();
     this.skirtMesh.geometry.dispose();
     this.skirtMesh.geometry = skirtGeo;
-  }
-
-  private buildPonds() {
-    this.pondsGroup.clear();
-    if (!this.waterMat) {
-      this.waterMat = new THREE.ShaderMaterial({
-        transparent: true,
-        side: THREE.DoubleSide,
-        uniforms: {
-          uTime: { value: 0 },
-          uSunDir: { value: new THREE.Vector3(-0.5, 0.5, 0.5).normalize() },
-          uSunColor: { value: new THREE.Color(0xfff5e0) },
-        },
-        vertexShader: `
-          varying vec3 vWorldPos;
-          void main() {
-            vec4 wp = modelMatrix * vec4(position, 1.0);
-            vWorldPos = wp.xyz;
-            gl_Position = projectionMatrix * viewMatrix * wp;
-          }
-        `,
-        fragmentShader: `
-          uniform float uTime;
-          uniform vec3 uSunDir;
-          uniform vec3 uSunColor;
-          varying vec3 vWorldPos;
-
-          void main() {
-            vec2 p = vWorldPos.xz;
-            float h1 = sin(dot(p, vec2(0.8, 0.6)) * 0.75 + uTime * 1.5);
-            float h2 = sin(dot(p, vec2(-0.6, 0.8)) * 1.15 + uTime * 2.0);
-
-            vec3 n = normalize(vec3((h1 * 0.032 - h2 * 0.026), 1.0, (h1 * 0.026 + h2 * 0.032)));
-            vec3 viewDir = normalize(cameraPosition - vWorldPos);
-            float fresnel = pow(1.0 - max(0.0, dot(viewDir, n)), 3.0);
-
-            vec3 deepWater = vec3(0.045, 0.21, 0.24);
-            vec3 skyRefl   = vec3(0.36, 0.58, 0.76);
-            vec3 col = mix(deepWater, skyRefl, clamp(fresnel * 0.85 + 0.12, 0.0, 1.0));
-
-            vec3 halfVec = normalize(normalize(uSunDir) + viewDir);
-            float spec = pow(max(0.0, dot(n, halfVec)), 96.0);
-            col += uSunColor * spec * 0.75;
-
-            gl_FragColor = vec4(col, 0.92);
-          }
-        `,
-      });
-    }
-
-    for (const pond of this.pondsData) {
-      if (pond.polygon.length < 3) continue;
-      const shape = new THREE.Shape();
-      shape.moveTo(pond.polygon[0][0], -pond.polygon[0][1]);
-      for (let i = 1; i < pond.polygon.length; i++) {
-        shape.lineTo(pond.polygon[i][0], -pond.polygon[i][1]);
-      }
-      shape.closePath();
-      for (const island of pond.islands ?? []) {
-        const ring = new THREE.Path(island.map(([x,z]) => new THREE.Vector2(x,-z)));
-        ring.closePath();
-        shape.holes.push(ring);
-      }
-
-      const geo = new THREE.ShapeGeometry(shape);
-      geo.rotateX(-Math.PI / 2);
-      const mesh = new THREE.Mesh(geo, this.waterMat);
-      mesh.position.y = this.elevToWorldY(pond.waterLevel);
-      this.pondsGroup.add(mesh);
-    }
   }
 
   private buildOsmFeatures() {
@@ -1138,7 +931,6 @@ export class GolfScene {
 
   public setLayer(layer: MapLayer) {
     if (!this.terrainMat) return;
-    this.pondsGroup.visible = layer === 'simulator';
     if (isAkamizu && layer === 'aerial') {
       // Preserve the calibrated sRGB photo across lighting and weather changes.
       this.aerialMat ??= new THREE.MeshBasicMaterial({
@@ -1147,21 +939,18 @@ export class GolfScene {
       this.terrainMesh.material = this.aerialMat;
       return;
     }
-    this.terrainMesh.material = this.terrainMat;
     if (layer === 'simulator') {
-      this.terrainUniforms.uSimMode.value = 1.0;
-      this.terrainMat.map = this.textures.aerial;
-    } else {
-      this.terrainUniforms.uSimMode.value = 0.0;
-      this.terrainMat.map = this.textures[layer];
+      this.terrainMesh.material = this.simulatorMat;
+      return;
     }
+    this.terrainMesh.material = this.terrainMat;
+    this.terrainMat.map = this.textures[layer];
     this.terrainMat.needsUpdate = true;
   }
 
   public setExaggeration(val: number) {
     this.exaggeration = val;
     this.updateTerrainGeometry();
-    this.buildPonds();
     this.buildOsmFeatures();
     this.buildHoles();
     this.refreshHole();
@@ -1661,12 +1450,25 @@ export class GolfScene {
   private animate = () => {
     this.animFrameId = requestAnimationFrame(this.animate);
     const now = performance.now();
-    const dt = Math.min(0.08, (now - this.previousTime) / 1000);
+    const elapsed = now - this.previousTime;
+    if (this.lowPower && elapsed < 32) return;
+    if (this.autoQuality && elapsed > 0 && !document.hidden) {
+      this.frameTotal += Math.min(120, elapsed);
+      if (++this.frameSamples >= 60 || this.frameTotal >= 2000) {
+        const avg = this.frameTotal / this.frameSamples;
+        const ratio = this.renderer.getPixelRatio();
+        const delta = avg > 40 ? -.15 : avg < (this.lowPower ? 35 : 24) ? .1 : 0;
+        const next = Math.min(this.pixelCap, Math.max(.65, ratio + delta));
+        if (Math.abs(next - ratio) > .001) this.renderer.setPixelRatio(next);
+        this.frameSamples = this.frameTotal = 0;
+      }
+    }
+    const dt = Math.min(0.08, elapsed / 1000);
     this.previousTime = now;
     if (this.keys.size || this.held.size) this.pan(dt);
 
-    if (this.waterMat) {
-      this.waterMat.uniforms.uTime.value = now * 0.001;
+    if (this.terrainMesh.material === this.simulatorMat) {
+      this.shade.update(this.daylight.sunlight ? this.daylight.sky.sunDir.value : null, now);
     }
 
     if (this.cameraAnim) {
@@ -1708,7 +1510,7 @@ export class GolfScene {
       else this.scene.fog.color.set(0xbcd6e6);
     }
     const key = this.daylight.key;
-    const shadows = this.renderer.shadowMap.enabled && this.daylight.sunlight;
+    const shadows = this.terrainMesh.material === this.terrainMat && this.renderer.shadowMap.enabled && this.daylight.sunlight;
     if (key.castShadow !== shadows) {
       key.castShadow = shadows;
       this.terrainMat.needsUpdate = true;
@@ -1730,6 +1532,10 @@ export class GolfScene {
     this.daylight.dispose();
     this.teeMaterial.dispose();
     this.teeMarker.dispose();
+    this.shade?.texture.dispose();
+    this.simulatorMat?.dispose();
+    this.terrainMat?.dispose();
+    for (const tex of Object.values(this.textures ?? {})) tex.dispose();
     this.aerialMat?.dispose();
     this.pad.remove();
 
