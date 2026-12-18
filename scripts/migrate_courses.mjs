@@ -38,7 +38,7 @@ const satsumaCourse = {
   holeTitleFormat: 'number', // "1번 홀"
   clubhousePos: [431, 148],
   features: {
-    aerialLabel: '실사 4K',
+    aerialLabel: '실사',
     hasOsm: true,
     rawAerialMaterial: false,
   },
@@ -75,7 +75,7 @@ const akamizuCourse = {
   holeTitleFormat: 'course_number', // "기지마 1번"
   clubhousePos: [0, 75],
   features: {
-    aerialLabel: '실사 3K',
+    aerialLabel: '실사',
     hasOsm: false,
     rawAerialMaterial: true,
   },
