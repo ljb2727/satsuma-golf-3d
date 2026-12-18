@@ -20,6 +20,7 @@ async function start() {
   const container = document.getElementById('destinations');
   if (!container) return;
   container.innerHTML = '';
+  const cardEls: HTMLAnchorElement[] = [];
   for (const item of catalog) {
     const a = document.createElement('a');
     a.href = `?resort=${encodeURIComponent(item.id)}`;
@@ -30,7 +31,12 @@ async function start() {
       <span>${item.summary}</span>
     `;
     container.append(a);
+    cardEls.push(a);
   }
+
+  // Lazy-load live orbiting 3D diorama previews for all intro course cards
+  const { mountIntroPreviews } = await import('./introPreview');
+  mountIntroPreviews(catalog, cardEls);
 }
 
 start().catch((err) => {

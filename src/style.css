@@ -1064,11 +1064,21 @@ body.sky-facing #scene-canvas { pointer-events:none; }
 .destinations a {
   position:relative; display:flex; flex-direction:column; justify-content:end; gap:6px;
   min-height:clamp(300px,45vh,485px); border-radius:22px; padding:clamp(18px,3vw,36px);
-  color:white; text-decoration:none; border:1px solid #ffffff45;
+  color:white; text-decoration:none; border:1px solid #ffffff45; overflow:hidden;
   background:linear-gradient(transparent 12%,#04171255 40%,#041712 100%),var(--photo) center/cover;
 }
+.destinations a .card-3d {
+  position:absolute; inset:0; width:100%; height:100%; object-fit:cover;
+  pointer-events:none; opacity:0; transition:opacity .7s ease;
+}
+.destinations a .card-3d.ready { opacity:1 }
+.destinations a::before {
+  content:''; position:absolute; inset:0; z-index:1; pointer-events:none;
+  background:linear-gradient(transparent 18%,#04171266 52%,#041712e6 100%);
+}
+.destinations a > :not(.card-3d) { position:relative; z-index:2 }
 .destinations a:is(:hover,:focus-visible) { outline:2px solid #95efc5; outline-offset:3px }
-.destinations a::after { content:'↗'; position:absolute; right:18px; top:18px; border-radius:50%; padding:7px 14px; background:#07251ece; font-size:20px }
+.destinations a::after { content:'↗'; position:absolute; right:18px; top:18px; z-index:2; border-radius:50%; padding:7px 14px; background:#07251ece; font-size:20px }
 .destinations strong { font-size:clamp(19px,2.3vw,27px); letter-spacing:-.04em }
 .destinations span { font-size:14px; color:#e0eee7 }
 #intro footer { margin-top:20px; color:#aac0b9; font-size:12px }
