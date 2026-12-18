@@ -1060,15 +1060,13 @@ body.sky-facing #scene-canvas { pointer-events:none; }
 #intro > div { width:min(100%,980px) }
 #intro h1 { margin:10px 0 30px; font-size:clamp(27px,4vw,46px); letter-spacing:-.05em }
 #intro small { color:#a0f0ce; font:bold 12px Inter,sans-serif; letter-spacing:.17em }
-.destinations { display:grid; grid-template-columns:1fr 1fr; gap:20px }
+.destinations { display:grid; grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); gap:20px }
 .destinations a {
   position:relative; display:flex; flex-direction:column; justify-content:end; gap:6px;
   min-height:clamp(300px,45vh,485px); border-radius:22px; padding:clamp(18px,3vw,36px);
   color:white; text-decoration:none; border:1px solid #ffffff45;
   background:linear-gradient(transparent 12%,#04171255 40%,#041712 100%),var(--photo) center/cover;
 }
-.destinations a:first-child { --photo:url('/akamizu/textures/cover.webp') }
-.destinations a:last-child { --photo:url('/textures/cover.webp') }
 .destinations a:is(:hover,:focus-visible) { outline:2px solid #95efc5; outline-offset:3px }
 .destinations a::after { content:'↗'; position:absolute; right:18px; top:18px; border-radius:50%; padding:7px 14px; background:#07251ece; font-size:20px }
 .destinations strong { font-size:clamp(19px,2.3vw,27px); letter-spacing:-.04em }
@@ -1076,13 +1074,13 @@ body.sky-facing #scene-canvas { pointer-events:none; }
 #intro footer { margin-top:20px; color:#aac0b9; font-size:12px }
 #intro footer a { color:inherit }
 .resort-link { display:inline-block; font-size:12px; color:#97eaca; margin-bottom:6px; text-decoration:none }
-.akamizu .course-tabs { grid-template-columns:34px .8fr 1fr 1.25fr; gap:1px }
-.akamizu .course-tabs:has(> :nth-child(5)) { grid-template-columns:34px .8fr 1fr 1.25fr 1fr }
+.course-tabs { display:flex; align-items:stretch; gap:3px }
+#sidebar-ov { flex:0 0 34px }
+.course-tabs .tab-btn { flex:1 1 0; min-width:0; padding-inline:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
 .round-select {
   width:100%; margin-top:5px; padding:5px 8px; font-size:12px;
   background:#103b33; color:#e6fff5; border:1px solid #70cba384; border-radius:7px;
 }
-.akamizu .tab-btn { padding-inline:0 }
 @media(max-width:720px) {
   .destinations { grid-template-columns:1fr; gap:14px }
   .destinations a { min-height:clamp(190px,31vh,300px) }

@@ -1,8 +1,6 @@
-﻿import * as THREE from 'three';
+import * as THREE from 'three';
 import { playableTrees } from '../data/trees';
-import { isAkamizu } from '../data/holes';
-import { akamizuCrowns, satsumaCrowns } from '../data/isolatedTrees';
-import type { HoleInfo } from '../data/holes';
+import type { HoleInfo, IsolatedCrowns } from '../data/courseLoader';
 import type { TerrainMeta } from './GolfScene';
 
 type Tree = { x:number; z:number; size:number; pine:boolean; y:number; tint:number };
@@ -10,7 +8,7 @@ type Cluster = { x:number; z:number; bounds:THREE.Sphere; trees:Tree[] };
 
 // Stable positions prevent reshuffling when the camera pans.
 function generate(meta: TerrainMeta, forest: Uint8Array, holes: HoleInfo[],
-  splat: HTMLImageElement, ponds: {polygon:[number,number][]}[]) {
+  splat: HTMLImageElement, ponds: {polygon:[number,number][]}[], isolatedCrowns?: IsolatedCrowns) {
   const {gridWidth:w,gridHeight:h,widthMeters:width,depthMeters:depth} = meta;
   const canvas = document.createElement('canvas');
   canvas.width=w;
@@ -29,7 +27,7 @@ function generate(meta: TerrainMeta, forest: Uint8Array, holes: HoleInfo[],
   const zones=ctx.getImageData(0,0,w,h).data;
   // Isolated crowns often land in rough or path pixels after downsampling.
   // Keep the water, bunker and green exclusions and the usual shot clearance.
-  const photo=isAkamizu ? akamizuCrowns : satsumaCrowns;
+  const photo = isolatedCrowns ?? { width: 1, height: 1, points: [] };
   const singles:number[]=[];
   for (const [px,py] of photo.points) {
     const u=px/photo.width, v=py/photo.height;
@@ -125,8 +123,8 @@ export class NearbyForest {
 
   constructor(meta:TerrainMeta, forest:Uint8Array, holes:HoleInfo[], splat:HTMLImageElement,
     ponds:{polygon:[number,number][]}[], private height:(x:number,z:number)=>number,
-    private capacity:number) {
-    this.clusters=generate(meta,forest,holes,splat,ponds);
+    private capacity:number, isolatedCrowns?: IsolatedCrowns) {
+    this.clusters=generate(meta,forest,holes,splat,ponds,isolatedCrowns);
     const total=this.clusters.reduce((sum,c)=>sum+c.trees.length,0);
     this.meshes=[
       [new THREE.CylinderGeometry(.18,.36,1,3,1,true),0x664933],

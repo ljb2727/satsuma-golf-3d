@@ -1,6 +1,11 @@
 import { trackEvent } from './firebase';
-import { HOLES, HoleInfo, isAkamizu, round, rounds } from './data/holes';
+import { HoleInfo, loadCourse } from './data/courseLoader';
 import { GolfScene, MapLayer } from './scene/GolfScene';
+
+export async function bootCourse(courseId: string, roundId: string | null) {
+const loaded = await loadCourse(courseId, roundId);
+const { config, round, holes: HOLES } = loaded;
+const rounds = config.rounds;
 
 const canvas = document.getElementById('scene-canvas') as HTMLCanvasElement;
 const labelsLayer = document.getElementById('labels-layer') as HTMLElement;
@@ -51,20 +56,19 @@ const chkLabels = document.getElementById('chk-labels') as HTMLInputElement;
 
 let currentTab = 'overview';
 const totalPar = HOLES.reduce((sum,h) => sum+h.par,0);
-const title = isAkamizu ? '아카미즈 골프 리조트' : '사츠마 골프 & 온천 리조트';
+const title = config.name;
 document.title = title + ' — 3D 코스 투어';
 document.querySelector('.loader-title')!.textContent = title;
-if (isAkamizu) {
-  document.body.classList.add('akamizu');
+document.querySelector('.brand-title')!.textContent = title;
+document.querySelector('.brand-badge')!.textContent = `${config.region} · ${HOLES.length} HOLES · PAR ${totalPar}`;
+document.querySelector('.brand-sub')!.textContent = rounds.length > 1 ? round.courses.join(' / ') : config.subtitle;
 
-  document.querySelector('.brand-title')!.textContent = title;
-  document.querySelector('.brand-badge')!.textContent = `KUMAMOTO · ${HOLES.length} HOLES · PAR ${totalPar}`;
-  document.querySelector('.brand-sub')!.textContent = round.courses.join(' / ');
+if (rounds.length > 1) {
   for (const parent of ['.brand-header > div', '.settings-panel']) {
     const select = document.createElement('select');
     select.className = 'round-select';
-    select.setAttribute('aria-label','아카미즈 코스 조합');
-    for (const item of rounds) select.add(new Option(item.label,item.id));
+    select.setAttribute('aria-label', `${title} 코스 조합`);
+    for (const item of rounds) select.add(new Option(item.label, item.id));
     select.value = round.id;
     select.onchange = () => {
       const url = new URL(location.href);
@@ -73,22 +77,40 @@ if (isAkamizu) {
     };
     document.querySelector(parent)!.append(select);
   }
-  document.querySelector('[data-layer="aerial"]')!.textContent = '실사 3K';
+}
+
+if (config.features?.aerialLabel) {
+  document.querySelector('[data-layer="aerial"]')!.textContent = config.features.aerialLabel;
+}
+if (!config.features?.hasOsm) {
   chkOsm.closest('label')!.style.display = 'none';
-  document.querySelector('#btn-play-tour')!.setAttribute('title',`${HOLES.length}홀 미리보기`);
-  document.querySelectorAll('.tab-btn:not([data-tab="overview"])').forEach(el => el.remove());
-  for (const course of new Set(HOLES.map(h=>h.course))) {
-    const button = document.createElement('button');
-    button.className = 'tab-btn';
-    button.dataset.tab = course;
-    button.textContent = course;
-    document.querySelector('.course-tabs')!.append(button);
+}
+document.querySelector('#btn-play-tour')!.setAttribute('title', `${HOLES.length}홀 미리보기`);
+
+// Build sub-course tabs dynamically from the loaded holes (e.g., OUT/IN or 기지마/나카다케/가이린)
+const courseTabsEl = document.querySelector('.course-tabs')!;
+courseTabsEl.querySelectorAll('.tab-btn:not([data-tab="overview"])').forEach((el) => el.remove());
+const courseNames = [...new Set(HOLES.map((h) => h.course))];
+for (const cName of courseNames) {
+  const button = document.createElement('button');
+  button.className = 'tab-btn';
+  button.dataset.tab = cName;
+  const firstIdx = HOLES.findIndex((h) => h.course === cName) + 1;
+  const count = HOLES.filter((h) => h.course === cName).length;
+  button.textContent = courseNames.length === 2 && (cName === 'OUT' || cName === 'IN')
+    ? `${cName} (${firstIdx}–${firstIdx + count - 1})`
+    : cName;
+  courseTabsEl.append(button);
+}
+
+if (config.credits) {
+  const linksHtml = (config.credits.links ?? [])
+    .map((l) => `<a href="${l.url}" target="_blank" rel="noopener">${l.label}</a>`)
+    .join(' · ');
+  const parts = [linksHtml, config.credits.note].filter(Boolean).join('<br>');
+  if (parts) {
+    document.querySelector('.settings-panel')!.insertAdjacentHTML('beforeend', `<small>${parts}</small>`);
   }
-  document.querySelector('.settings-panel')!.insertAdjacentHTML('beforeend',
-    `<small>홀 경로는 추정치입니다. 현장 거리와 다를 수 있습니다.<br>
-      <a href="https://www.akamizu.jp/course.asp" target="_blank" rel="noopener">공식 코스 안내</a> ·
-      <a href="https://booking.gora.golf.rakuten.co.jp/guide/course_info/disp/c_id/430003/" target="_blank" rel="noopener">스코어카드</a><br>
-      일본 국토지리원 항공사진·지형도·표고 자료 가공</small>`);
 }
 let elevationRange = '';
 let selectedHoleNum: number | null = null;
@@ -98,7 +120,7 @@ let daylightActive = false;
 const totalBackYds = HOLES.reduce((acc, h) => acc + h.blueYds, 0);
 const totalRegYds = HOLES.reduce((acc, h) => acc + h.whiteYds, 0);
 
-const golfScene = new GolfScene(canvas, labelsLayer, {
+const golfScene = new GolfScene(canvas, labelsLayer, loaded, {
   onMeasureUpdate: (ptsCount, res) => {
     if (ptsCount === 0) {
       measureHint.textContent = '지형 위 시작 지점(A)을 클릭하세요.';
@@ -199,12 +221,7 @@ function renderQuickStrip() {
 function renderHoleGrid() {
   sidebarOverview.setAttribute('aria-pressed', String(selectedHoleNum === null));
   holeGrid.innerHTML = '';
-  const list = HOLES.filter((h) => {
-    if (isAkamizu) return currentTab === 'overview' || h.course === currentTab;
-    if (currentTab === 'out') return h.course === 'OUT';
-    if (currentTab === 'in') return h.course === 'IN';
-    return true;
-  });
+  const list = HOLES.filter((h) => currentTab === 'overview' || h.course === currentTab);
 
   for (const h of list) {
     const btn = document.createElement('button');
@@ -230,9 +247,9 @@ function updateDetailCard(hole: HoleInfo | null) {
     metricBlue.textContent = `${totalBackYds.toLocaleString()} yd`;
     metricWhite.textContent = `${totalRegYds.toLocaleString()} yd`;
     metricElev.textContent = elevationRange;
-    detailDesc.textContent = isAkamizu
-      ? round.courses.map((name,i) => `${name} ${i*9+1}–${i*9+9}번`).join(' · ') + '. 홀 경로는 항공사진 기준 추정치입니다.'
-      : '파72 · 골드 6,170 yd · 레드 5,748 yd. 경로와 지형 세부 형상은 추정치입니다.';
+    detailDesc.textContent = config.overviewDesc
+      ? config.overviewDesc
+      : round.courses.map((name,i) => `${name} ${i*9+1}–${i*9+9}번`).join(' · ') + '. 홀 경로는 항공사진 기준 추정치입니다.';
     btnPrevHole.disabled = true;
     btnNextHole.disabled = false;
     btnFlyover.textContent = '✈ 1번홀 플라이오버';
@@ -244,7 +261,7 @@ function updateDetailCard(hole: HoleInfo | null) {
   const slopeArrow = delta >= 1.5 ? '▲' : delta <= -1.5 ? '▼' : '—';
 
   detailCourseTag.textContent = `${hole.course} COURSE · HOLE ${hole.number}`;
-  detailTitle.textContent = isAkamizu ? `${hole.course} ${hole.number}번` : `${hole.number}번 홀`;
+  detailTitle.textContent = config.holeTitleFormat === 'course_number' ? `${hole.course} ${hole.number}번` : `${hole.number}번 홀`;
   detailParBadge.textContent = `PAR ${hole.par}`;
   metricBlue.textContent = `${hole.blueYds} yd`;
   metricWhite.textContent = `${hole.whiteYds} yd`;
@@ -272,7 +289,7 @@ function selectHole(holeNum: number | null, automatic = false) {
   renderQuickStrip();
   const h = holeNum ? HOLES.find((x) => x.number === holeNum) ?? null : null;
   updateDetailCard(h);
-  if (!automatic) trackEvent('select_hole', { resort: title, round: isAkamizu ? round.id : 'all', hole: holeNum ?? 0 });
+  if (!automatic) trackEvent('select_hole', { resort: config.id, round: round.id, hole: holeNum ?? 0 });
 }
 
 // Tabs
@@ -586,3 +603,4 @@ golfScene
     console.error(err);
     loadingStatus.textContent = `데이터 로드 오류: ${err.message}`;
   });
+}

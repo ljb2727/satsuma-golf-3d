@@ -20,18 +20,7 @@
       <div>
         <small>KYUSHU &nbsp; / &nbsp; GOLF ATLAS</small>
         <h1>어디를 둘러볼까요?</h1>
-        <div class="destinations">
-          <a href="?resort=akamizu">
-            <small>KUMAMOTO &nbsp; · &nbsp; ASO</small>
-            <strong>아카미즈 골프 리조트</strong>
-            <span>27홀 · 기지마 / 나카다케 / 가이린</span>
-          </a>
-          <a href="?resort=satsuma">
-            <small>KAGOSHIMA &nbsp; · &nbsp; SATSUMA</small>
-            <strong>사츠마 골프 &amp; 온천 리조트</strong>
-            <span>18홀 · OUT / IN</span>
-          </a>
-        </div>
+        <div class="destinations" id="destinations"></div>
         <footer>항공사진 · 지형도 · 고도 자료 &nbsp; <a href="https://maps.gsi.go.jp/" target="_blank" rel="noopener">일본 국토지리원</a> 가공</footer>
       </div>
     </main>
@@ -52,9 +41,9 @@
       <aside id="sidebar" class="glass-panel">
         <div class="brand-header">
           <div>
-            <a class="resort-link" href="?">← 골프장 선택</a><div class="brand-badge">KAGOSHIMA · 18 HOLES · PAR 72</div>
-            <h1 class="brand-title">사츠마 골프 &amp; 온천 리조트</h1>
-            <p class="brand-sub">薩摩ゴルフ＆温泉リゾート · 6,961 yds</p>
+            <a class="resort-link" href="?">← 골프장 선택</a><div class="brand-badge">GOLF ATLAS · 3D COURSE</div>
+            <h1 class="brand-title">코스 불러오는 중...</h1>
+            <p class="brand-sub"></p>
           </div>
           <button id="btn-toggle-sidebar" class="icon-btn" title="코스 가이드 닫기" aria-label="코스 가이드 닫기">◀</button>
         </div>
@@ -62,8 +51,6 @@
         <div class="course-tabs">
           <button id="sidebar-ov" title="전체 코스로 돌아가기" aria-label="전체 코스 오버뷰">OV</button>
           <button class="tab-btn active" data-tab="overview">전체</button>
-          <button class="tab-btn" data-tab="out">OUT (1–9)</button>
-          <button class="tab-btn" data-tab="in">IN (10–18)</button>
         </div>
 
         <div id="hole-grid" class="hole-grid"></div>

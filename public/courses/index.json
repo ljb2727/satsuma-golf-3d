@@ -1,0 +1,16 @@
+[
+  {
+    "id": "akamizu",
+    "name": "아카미즈 골프 리조트",
+    "locationTag": "KUMAMOTO · ASO",
+    "summary": "27홀 · 기지마 / 나카다케 / 가이린",
+    "cover": "./courses/akamizu/textures/cover.webp"
+  },
+  {
+    "id": "satsuma",
+    "name": "사츠마 골프 & 온천 리조트",
+    "locationTag": "KAGOSHIMA · SATSUMA",
+    "summary": "18홀 · OUT / IN",
+    "cover": "./courses/satsuma/textures/cover.webp"
+  }
+]

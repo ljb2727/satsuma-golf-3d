@@ -9,7 +9,7 @@ import * as THREE from 'three';
 import { WindLayer } from './WindLayer';
 import { Daylight } from './Daylight';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { HOLES, HoleInfo, isAkamizu } from '../data/holes';
+import type { HoleInfo, LoadedCourse } from '../data/courseLoader';
 
 export type MapLayer = 'simulator' | 'aerial' | 'topo' | 'elevation';
 
@@ -96,6 +96,7 @@ interface HoleVisual {
 export class GolfScene {
   private canvas: HTMLCanvasElement;
   private labelsLayer: HTMLElement;
+  private course: LoadedCourse;
   private renderer: THREE.WebGLRenderer;
   private scene: THREE.Scene;
   private camera: THREE.PerspectiveCamera;
@@ -177,6 +178,7 @@ export class GolfScene {
   constructor(
     canvas: HTMLCanvasElement,
     labelsLayer: HTMLElement,
+    course: LoadedCourse,
     callbacks: {
       onMeasureUpdate?: (ptsCount: number, res?: MeasureResult) => void;
       onSelectHoleFrom3D?: (holeNum: number) => void;
@@ -186,6 +188,7 @@ export class GolfScene {
   ) {
     this.canvas = canvas;
     this.labelsLayer = labelsLayer;
+    this.course = course;
     this.onMeasureUpdate = callbacks.onMeasureUpdate;
     this.onSelectHoleFrom3D = callbacks.onSelectHoleFrom3D;
     this.onFlyoverEnd = callbacks.onFlyoverEnd;
@@ -319,14 +322,15 @@ export class GolfScene {
   }
 
   public async init(onStatus?: (msg: string) => void): Promise<TerrainMeta> {
-    const base = isAkamizu ? './akamizu' : '.';
+    const base = this.course.assetBase;
+    const hasOsm = this.course.config.features?.hasOsm ?? false;
     onStatus?.('고도 및 코스 데이터를 불러오는 중...');
     const [metaRes, hmRes, surfaceRes, osmRes, pondsRes] = await Promise.all([
       fetch(`${base}/data/terrain_meta.json`),
       fetch(`${base}/data/heightmap.bin`),
-      fetch(`${base}/data/surface.bin${isAkamizu ? '?v=aa68472c' : ''}`),
-      isAkamizu ? null : fetch('./data/osm_features.json'),
-      fetch(`${base}/data/ponds.json${isAkamizu ? '?v=27' : ''}`),
+      fetch(`${base}/data/surface.bin`),
+      hasOsm ? fetch(`${base}/data/osm_features.json`) : null,
+      fetch(`${base}/data/ponds.json`),
     ]);
 
     this.meta = await metaRes.json();
@@ -335,14 +339,14 @@ export class GolfScene {
     if (this.surfaceData.length !== this.meta.gridWidth * this.meta.gridHeight) {
       throw new Error('Invalid course surface grid');
     }
-    this.osmData = osmRes ? await osmRes.json() : {paths:[], streams:[]};
-    this.pondsData = pondsRes ? await pondsRes.json() : [];
+    this.osmData = osmRes && osmRes.ok ? await osmRes.json() : { paths: [], streams: [] };
+    this.pondsData = pondsRes && pondsRes.ok ? await pondsRes.json() : [];
 
     onStatus?.('코스 텍스처 로드 중...');
     const loader = new THREE.TextureLoader();
     const [splat, aerial, topo, elevation] = await Promise.all([
-      loader.loadAsync(`${base}/textures/splat_mask.png${isAkamizu ? '?v=60a9e57b' : ''}`),
-      loader.loadAsync(`${base}/textures/aerial.jpg${isAkamizu ? '?v=7b517cdc' : ''}`),
+      loader.loadAsync(`${base}/textures/splat_mask.png`),
+      loader.loadAsync(`${base}/textures/aerial.jpg`),
       loader.loadAsync(`${base}/textures/topo.jpg`),
       loader.loadAsync(`${base}/textures/elevation.jpg`),
     ]);
@@ -359,11 +363,11 @@ export class GolfScene {
     }
     this.textures = { aerial, topo, elevation };
 
-    onStatus?.(`3D 코스 지형 및 ${HOLES.length}홀 야디지 가이드 구성 중...`);
+    onStatus?.(`3D 코스 지형 및 ${this.course.holes.length}홀 야디지 가이드 구성 중...`);
     this.buildTerrain();
     const capacity = this.lowPower ? 2000 : new URLSearchParams(location.search).get('quality') === 'high' ? 10000 : 5000;
-    this.forest = new NearbyForest(this.meta, this.shade.canopy, HOLES, splat.image,
-      this.pondsData, (x,z) => this.sampleWorldY(x,z), capacity);
+    this.forest = new NearbyForest(this.meta, this.shade.canopy, this.course.holes, splat.image,
+      this.pondsData, (x,z) => this.sampleWorldY(x,z), capacity, this.course.config.isolatedCrowns);
     this.scene.add(this.forest.group);
     this.createPad();
     this.buildPonds();
@@ -771,7 +775,8 @@ export class GolfScene {
     const pinDotMat = new THREE.MeshBasicMaterial({ color: 0x22c55e });
     const pinCenterMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 
-    for (const hole of HOLES) {
+    const firstCourse = this.course.holes[0]?.course;
+    for (const hole of this.course.holes) {
       const group = new THREE.Group();
       const greenY = this.sampleWorldY(hole.green[0], hole.green[1]);
 
@@ -807,7 +812,7 @@ export class GolfScene {
       );
       pole.position.y = 8;
 
-      const color = hole.course === 'OUT' || hole.course === '기지마' ? 0xef4444 : 0xf59e0b;
+      const color = hole.course === firstCourse ? 0xef4444 : 0xf59e0b;
       const flag = new THREE.Mesh(
         new THREE.PlaneGeometry(8.5, 5.2, 24, 4),
         new THREE.MeshLambertMaterial({
@@ -838,7 +843,7 @@ export class GolfScene {
         this.canvas.dispatchEvent(new WheelEvent('wheel', event));
       }, { passive: false });
       labelEl.textContent = String(hole.number);
-      labelEl.title = (isAkamizu ? hole.course + ' · ' : '') + `${hole.number}번 홀 (Par ${hole.par} · ${hole.blueYds} yds)`;
+      labelEl.title = (this.course.config.holeTitleFormat === 'course_number' ? hole.course + ' · ' : '') + `${hole.number}번 홀 (Par ${hole.par} · ${hole.blueYds} yds)`;
       labelEl.addEventListener('click', (e) => {
         e.stopPropagation();
         this.onSelectHoleFrom3D?.(hole.number);
@@ -1096,7 +1101,7 @@ export class GolfScene {
   }
 
   public startFlyover(holeNum: number, fromAutoTour = false) {
-    const h = HOLES.find((x) => x.number === holeNum);
+    const h = this.course.holes.find((x) => x.number === holeNum);
     if (!h) return;
     if (!fromAutoTour) this.autoTourActive = false;
 
@@ -1152,12 +1157,15 @@ export class GolfScene {
 
   public flyToOverview(animate = true) {
     this.stopFlyover();
-    if (isAkamizu) {
-      const target = new THREE.Vector3(window.innerWidth > 768 ? -220 : 0, this.sampleWorldY(0,0), 85);
-      const distance = Math.min(5100, Math.max(2250, (window.innerWidth > 768 ? 2690 : 2080) / this.camera.aspect));
+    const ov = this.course.config.overview;
+    if (ov?.mode === 'framed') {
+      const [tx, , tz] = window.innerWidth > 768 ? (ov.targetDesktop ?? [-220, 0, 85]) : (ov.targetMobile ?? [0, 0, 85]);
+      const target = new THREE.Vector3(tx, this.sampleWorldY(0, 0), tz);
+      const span = window.innerWidth > 768 ? (ov.spanDesktop ?? 2690) : (ov.spanMobile ?? 2080);
+      const distance = Math.min(ov.maxDistance ?? 5100, Math.max(ov.minDistance ?? 2250, span / this.camera.aspect));
       this.forest.setOverviewDistance(distance);
-      const pos = new THREE.Vector3(0,1,this.is2DMode ? .001 : .48).normalize().multiplyScalar(distance).add(target);
-      if (animate) this.startCameraAnim(pos,target,950);
+      const pos = new THREE.Vector3(0, 1, this.is2DMode ? 0.001 : (ov.pitchZ ?? 0.48)).normalize().multiplyScalar(distance).add(target);
+      if (animate) this.startCameraAnim(pos, target, 950);
       else {
         this.camera.position.copy(pos);
         this.controls.target.copy(target);
@@ -1165,11 +1173,27 @@ export class GolfScene {
       }
       return;
     }
-    if (this.is2DMode) {
-      const endPos = new THREE.Vector3(-185, 140 + 1580 / Math.min(1, this.camera.aspect), 37);
-      const endTarget = new THREE.Vector3(-185, 140, 35);
+    if (ov?.mode === 'satsuma') {
+      if (this.is2DMode) {
+        const [fx, fy, fz] = ov.flatTarget ?? [-185, 140, 35];
+        const endPos = new THREE.Vector3(fx, fy + (ov.flatHeight ?? 1580) / Math.min(1, this.camera.aspect), fz + 2);
+        const endTarget = new THREE.Vector3(fx, fy, fz);
+        this.forest.setOverviewDistance(endPos.distanceTo(endTarget));
+        if (animate) this.startCameraAnim(endPos, endTarget, 950);
+        else {
+          this.camera.position.copy(endPos);
+          this.controls.target.copy(endTarget);
+          this.controls.update();
+        }
+        return;
+      }
+      const endPos = new THREE.Vector3(...(ov.posLandscape ?? [-40, 605, 975]));
+      const endTarget = new THREE.Vector3(...(ov.target ?? [-235, 135, 25]));
+      if (this.camera.aspect < 1) endPos.set(...(ov.posPortrait ?? [-235, 1100, 460]));
+      const fit = Math.max(1, 1.5 / this.camera.aspect);
+      endPos.sub(endTarget).multiplyScalar(fit).add(endTarget);
       this.forest.setOverviewDistance(endPos.distanceTo(endTarget));
-      if (animate) this.startCameraAnim(endPos, endTarget, 950);
+      if (animate) this.startCameraAnim(endPos, endTarget, 1050);
       else {
         this.camera.position.copy(endPos);
         this.controls.target.copy(endTarget);
@@ -1178,17 +1202,16 @@ export class GolfScene {
       return;
     }
 
-    const endPos = new THREE.Vector3(-40, 605, 975);
-    const endTarget = new THREE.Vector3(-235, 135, 25);
-    if (this.camera.aspect < 1) endPos.set(-235, 1100, 460);
-    const fit = Math.max(1, 1.5 / this.camera.aspect);
-    endPos.sub(endTarget).multiplyScalar(fit).add(endTarget);
-    this.forest.setOverviewDistance(endPos.distanceTo(endTarget));
-    if (animate) {
-      this.startCameraAnim(endPos, endTarget, 1050);
-    } else {
-      this.camera.position.copy(endPos);
-      this.controls.target.copy(endTarget);
+    // Automatic overview framing for any newly added golf course (no manual camera tuning needed!)
+    const maxSpan = Math.max(this.meta.widthMeters, this.meta.depthMeters);
+    const target = new THREE.Vector3(0, this.sampleWorldY(0, 0), 0);
+    const distance = Math.min(5200, Math.max(1200, (maxSpan * 1.15) / Math.min(1.2, this.camera.aspect)));
+    this.forest.setOverviewDistance(distance);
+    const pos = new THREE.Vector3(0, 1, this.is2DMode ? 0.001 : 0.55).normalize().multiplyScalar(distance).add(target);
+    if (animate) this.startCameraAnim(pos, target, 950);
+    else {
+      this.camera.position.copy(pos);
+      this.controls.target.copy(target);
       this.controls.update();
     }
   }
@@ -1209,7 +1232,7 @@ export class GolfScene {
     if (!this.terrainMat) return;
     this.terrainUniforms.uSimMode.value = layer === 'simulator' ? 1 : 0;
     this.pondsGroup.visible = layer === 'simulator';
-    if (isAkamizu && layer === 'aerial') {
+    if (this.course.config.features?.rawAerialMaterial && layer === 'aerial') {
       // Preserve the calibrated sRGB photo across lighting and weather changes.
       this.aerialMat ??= new THREE.MeshBasicMaterial({
         map: this.textures.aerial, toneMapped: false, fog: false,
@@ -1238,7 +1261,7 @@ export class GolfScene {
   }
 
   private refreshHole() {
-    const hole = HOLES.find(h => h.number === this.selectedHole) ?? null;
+    const hole = this.course.holes.find(h => h.number === this.selectedHole) ?? null;
     for (const hv of this.holeVisuals) {
       const active = hv.hole === hole;
       hv.group.visible = !hole || active;
@@ -1275,7 +1298,7 @@ export class GolfScene {
 
   private rebuildRings() {
     this.clearRings();
-    const hole = HOLES.find(h => h.number === this.selectedHole);
+    const hole = this.course.holes.find(h => h.number === this.selectedHole);
     if (!this.ringsEnabled || !hole) return;
     const [x,z] = this.shotCenter ?? (this.gpsHole === hole.number ? this.gpsCenter : undefined) ?? hole.tee;
     const aim = Math.atan2(hole.green[1]-z, hole.green[0]-x) + .25;
@@ -1767,7 +1790,7 @@ export class GolfScene {
 
       if (rawT >= 1) {
         if (this.autoTourActive && this.selectedHole !== null) {
-          const next = this.selectedHole < HOLES.length ? this.selectedHole + 1 : null;
+          const next = this.selectedHole < this.course.holes.length ? this.selectedHole + 1 : null;
           if (next !== null) {
             this.onAutoTourStep?.(next);
             this.selectHole(next, true);
