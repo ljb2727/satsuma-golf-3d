@@ -129,16 +129,18 @@ export class NearbyForest {
     this.clusters=generate(meta,forest,holes,splat,ponds);
     const total=this.clusters.reduce((sum,c)=>sum+c.trees.length,0);
     this.meshes=[
-      [new THREE.CylinderGeometry(.18,.36,1,4,1,true),0x664933],
+      [new THREE.CylinderGeometry(.18,.36,1,3,1,true),0x664933],
       [new THREE.IcosahedronGeometry(1,0),0x49723f],
-      [new THREE.ConeGeometry(1,2,6),0x326047],
+      [new THREE.ConeGeometry(1,2,4),0x326047],
       [new THREE.OctahedronGeometry(1),0x416c40],
     ].map(([geometry,color],index)=>{
       const distant=index===3;
       const material=new THREE.MeshLambertMaterial({color:color as number,flatShading:true});
       const mesh=new THREE.InstancedMesh(geometry as THREE.BufferGeometry,material,distant?total:capacity);
       mesh.count=0;
-      mesh.castShadow=mesh.receiveShadow=!distant;
+      // Only nearby crowns contribute to the shadow map.
+      mesh.castShadow=index===1 || index===2;
+      mesh.receiveShadow=!distant;
       mesh.frustumCulled=false;
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       this.group.add(mesh);
@@ -206,7 +208,7 @@ export class NearbyForest {
         if (!this.frustum.intersectsSphere(this.sphere)) continue;
         const height=(tree.pine?11:8)*scale, radius=(tree.pine?3.3:4.8)*scale;
         // Keep every visible crown even when the detailed tree budget runs out.
-        if (trunks.count>=this.capacity || this.sphere.center.distanceToSquared(camera.position)>550**2) {
+        if (trunks.count>=this.capacity || this.sphere.center.distanceToSquared(camera.position)>330**2) {
           const width=radius*1.15;
           distant.setMatrixAt(distant.count,this.matrix.makeScale(width,height*.8,width).setPosition(x,y+height*.7,z));
           distant.setColorAt(distant.count++,this.color.setScalar(tint));
