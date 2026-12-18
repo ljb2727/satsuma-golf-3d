@@ -1,5 +1,6 @@
 import { CourseShade } from './CourseShade';
 import { NearbyForest } from './NearbyForest';
+import { constrainCamera } from './CameraGround';
 import { TerrainTiles } from './TerrainTiles';
 import { Line2 } from 'three/examples/jsm/lines/Line2.js';
 import { LineGeometry } from 'three/examples/jsm/lines/LineGeometry.js';
@@ -383,7 +384,7 @@ export class GolfScene {
     return this.sampleGrid(x, z, this.heightData);
   }
 
-  private sampleGrid(x: number, z: number, grid: Float32Array): number {
+  private sampleGrid(x: number, z: number, grid: Float32Array, matchMesh = false): number {
     const gw = this.meta.gridWidth;
     const gh = this.meta.gridHeight;
     const u = THREE.MathUtils.clamp(x / this.meta.widthMeters + 0.5, 0, 1);
@@ -398,6 +399,10 @@ export class GolfScene {
     const h10 = grid[j0 * gw + i0 + 1];
     const h01 = grid[(j0 + 1) * gw + i0];
     const h11 = grid[(j0 + 1) * gw + i0 + 1];
+    // Near the camera TerrainTiles splits each cell along the h10–h01 diagonal.
+    if (matchMesh) return di+dj <= 1
+      ? h00*(1-di-dj)+h10*di+h01*dj
+      : h11*(di+dj-1)+h10*(1-dj)+h01*(1-di);
     return h00 * (1 - di) * (1 - dj) + h10 * di * (1 - dj) + h01 * (1 - di) * dj + h11 * di * dj;
   }
 
@@ -1780,6 +1785,10 @@ export class GolfScene {
     }
 
     this.controls.update();
+    if (!this.is2DMode) {
+      constrainCamera(this.camera, this.controls.target, (x,z) =>
+        this.elevToWorldY(this.sampleGrid(x,z,this.surfaceData,true)));
+    }
     this.wind?.update(dt, this.camera, this.controls.target, this.selectedHole === null, (x,z) => this.sampleWorldY(x,z));
     if (this.wind) this.updateFlags(this.wind);
     if (this.scene.fog) {
