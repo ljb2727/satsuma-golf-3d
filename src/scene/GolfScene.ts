@@ -501,12 +501,11 @@ export class GolfScene {
              vec3 photoCol = diffuseColor.rgb;
              float metres = distance(cameraPosition, vSimWorldPos);
              float detailDistance = metres / uDetailScale;
-             float overlay = 1.0 - smoothstep(uOverlayRange * 0.68, uOverlayRange, metres);
              vec2 wp = vSimWorldPos.xz;
              float footprint = length(fwidth(wp));
              vec3 slope = normalize(cross(dFdx(vSimWorldPos), dFdy(vSimWorldPos)));
              vec2 uvDx = dFdx(vSimUv), uvDy = dFdy(vSimUv);
-             if (overlay > 0.0) {
+             {
              float photoLum = dot(photoCol, vec3(0.299, 0.587, 0.114));
              // Preserve real z=18 micro-detail (stacked tee ovals, bunker edges, subtle turf variance)
              float photoDetail = clamp(photoLum * 1.65 + 0.52, 0.68, 1.28);
@@ -576,8 +575,7 @@ export class GolfScene {
              float shade = clamp(1.0 + 0.92 * (relief - 0.513), 0.55, 1.34);
              shade = mix(shade, clamp(shade, 0.86, 1.12), wGreen);
              vec3 shadowTint = mix(vec3(0.79, 0.9, 1.0), vec3(1.0), smoothstep(0.55, 1.0, shade));
-             diffuseColor.rgb = mix(photoCol, courseCol * shade * shadowTint, inCourse * overlay);
-             simRoughnessOverride = mix(0.86, simRoughnessOverride, overlay);
+             diffuseColor.rgb = mix(photoCol, courseCol * shade * shadowTint, inCourse);
              }
              vec2 shadeLayers = texture2D(uShade, vSimUv).rg;
              float localTrees = uForestWeight * (1.0 - smoothstep(90.0,350.0,distance(wp,uForestFocus.xz)));
